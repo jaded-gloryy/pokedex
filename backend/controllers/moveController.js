@@ -1,3 +1,6 @@
+import { isValidPokemonId } from './validation.js';
+import { findPokemonById } from '../store.js';
+
 const moveBaseUrl = 'https://pokeapi.co/api/v2/move/';
 
 const moveData = {
@@ -21,10 +24,10 @@ const damageSummary = {
     damageType: String,
 }
 
-// attackingPokemon / defendingPokemon = {
-//     move: id,
-//     types: String, [types[0].url]
-//     stats
+// POST /moves/attack body = {
+//     attackingPokemonId: Number,   must be in the pokedex
+//     defendingPokemonId: Number,   must be in the pokedex
+//     move: String                  a move name the attacker knows, e.g. 'ember'
 // }
 
 // pokemonData = {
@@ -49,69 +52,106 @@ const damageSummary = {
 // const damage_relations < will be an object with keys: double_damage_from, double_damage_to, half_damage_from, half_damage_to, no_damage_from, no_damage_to. Each key will have an array of type objects with name and url properties.
 // for 'half_damage_to' and 'double_damage_to' keys, search for the type we're battling. if found, return the amt of damage dealt. else damage = 0.
 
-// get move by name
-export const fetchMoveFromPokeAPI = async (req, res) => {
-    const name = req.params.name;
-    try {
-        const response = await fetch(`${moveBaseUrl}${encodeURIComponent(name)}`)
-        if (!response.ok) {
-            res.status(response.status === 404 ? 404 : 502).send({ error: 'Move not found in the external API.' });
-            return;
-        }
-
-        const data = await response.json()
-        const moveData = {
-            id: data.id,
-            name: data.name,
-            accuracy: data.accuracy,
-            power: data.power,
-            pp: data.pp,
-            target: data.target?.name,
-            type: { name: data.type?.name, url: data.type?.url }
-        }
-        res.status(200).send(moveData)
-    } catch (error) {
-        console.error('Error fetching move data:', error);
-        res.status(500).send({ error: 'Internal server error' });
+// Error carrying the HTTP status the route should respond with.
+class HttpError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
     }
 }
 
-const isValidBattler = (pokemon) =>
-    pokemon?.stats &&
-    typeof pokemon.stats.attack === 'number' &&
-    typeof pokemon.stats.defense === 'number' &&
-    Array.isArray(pokemon.types) &&
-    pokemon.types.length > 0;
+const fetchJson = async (url, notFoundMessage) => {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw response.status === 404
+            ? new HttpError(404, notFoundMessage)
+            : new HttpError(502, 'The external Pokemon API returned an error.');
+    }
+    return response.json();
+};
 
-const isValidMove = (move) =>
-    move?.damage_relations &&
-    ['no_damage_to', 'half_damage_to', 'double_damage_to'].every((key) =>
-        Array.isArray(move.damage_relations[key])
-    );
+const getMove = async (name) => {
+    const data = await fetchJson(`${moveBaseUrl}${encodeURIComponent(name)}`, 'Move not found in the external API.');
+    return {
+        id: data.id,
+        name: data.name,
+        accuracy: data.accuracy,
+        power: data.power,
+        pp: data.pp,
+        target: data.target?.name,
+        type: { name: data.type?.name, url: data.type?.url }
+    };
+};
+
+// typeUrl comes from a move's type, e.g. https://pokeapi.co/api/v2/type/10/
+const getType = async (typeUrl) => {
+    const data = await fetchJson(typeUrl, 'Move type not found in the external API.');
+    return { id: data.id, name: data.name, damage_relations: data.damage_relations };
+};
+
+const sendError = (res, error, logLabel) => {
+    if (error instanceof HttpError) {
+        res.status(error.status).send({ error: error.message });
+        return;
+    }
+    console.error(logLabel, error);
+    res.status(500).send({ error: 'Internal server error' });
+};
+
+// get move by name
+export const fetchMoveFromPokeAPI = async (req, res) => {
+    try {
+        const move = await getMove(req.params.name);
+        res.status(200).send(move);
+    } catch (error) {
+        sendError(res, error, 'Error fetching move data:');
+    }
+}
 
 // attack pokemon
 export const attackPokemon = async (req, res) => {
-    const { attackingPokemon, defendingPokemon, move } = req.body ?? {};
+    const { attackingPokemonId, defendingPokemonId, move: moveName } = req.body ?? {};
 
-    if (!isValidBattler(attackingPokemon) || !isValidBattler(defendingPokemon) || !isValidMove(move)) {
-        res.status(400).send({
-            error: 'Request body needs attackingPokemon and defendingPokemon (with stats and types) and a move with damage_relations.'
-        });
+    if (!isValidPokemonId(attackingPokemonId) || !isValidPokemonId(defendingPokemonId)) {
+        res.status(400).send({ error: 'attackingPokemonId and defendingPokemonId must be integers between 0 and 150.' });
+        return;
+    }
+    if (Number(attackingPokemonId) === Number(defendingPokemonId)) {
+        res.status(400).send({ error: 'A Pokemon cannot attack itself.' });
+        return;
+    }
+    if (typeof moveName !== 'string' || moveName.trim() === '') {
+        res.status(400).send({ error: 'move must be the name of a move, e.g. "ember".' });
+        return;
+    }
+
+    const attackingPokemon = await findPokemonById(attackingPokemonId);
+    const defendingPokemon = await findPokemonById(defendingPokemonId);
+    if (!attackingPokemon || !defendingPokemon) {
+        res.status(404).send({ error: 'Both Pokemon must be in your pokedex.' });
+        return;
+    }
+
+    const normalizedMove = moveName.trim().toLowerCase();
+    if (!attackingPokemon.moves.some((m) => m.name === normalizedMove)) {
+        res.status(400).send({ error: `${attackingPokemon.name} does not know ${normalizedMove}.` });
         return;
     }
 
     try {
-        const damageSummary = damageDealt(attackingPokemon, defendingPokemon, move);
-        res.status(200).send(damageSummary);
+        const move = await getMove(normalizedMove);
+        const moveType = await getType(move.type.url);
+        const summary = damageDealt(attackingPokemon, defendingPokemon, move, moveType.damage_relations);
+        res.status(200).send(summary);
     } catch (error) {
-        console.error('Error attacking Pokemon:', error);
-        res.status(500).send({ error: 'Internal server error' });
+        sendError(res, error, 'Error attacking Pokemon:');
     }
 }
 
-const doesDamage = (attackingPokemon, defendingPokemon) => {
-    // Compare the attack stat of the attacking Pokémon with the defense stat of the defending Pokémon and return true if the attack is greater than the defense, otherwise return false
-    const accuracyHit = Math.random() * 100 <= attackingPokemon.accuracy ? true : false;
+const doesDamage = (attackingPokemon, defendingPokemon, move) => {
+    // The move hits based on its accuracy. Moves with null accuracy never miss.
+    // It only does damage if the attacker's attack beats the defender's defense.
+    const accuracyHit = move.accuracy == null || Math.random() * 100 <= move.accuracy;
     return accuracyHit && attackingPokemon.stats.attack > defendingPokemon.stats.defense;
 };
 
@@ -133,16 +173,16 @@ const attacksFirst = (pokemon1, pokemon2) => {
 
 // after getting the specific move data, compare the move cuurent pokemon's stats and type, calculate damage and return the damage
 // can also look up what the defending pokemon is weak against (*_damage_from)
-const damageDealt = (attackingPokemon, defendingPokemon, move) => {
+const damageDealt = (attackingPokemon, defendingPokemon, move, damageRelations) => {
 // first see if the move is effective against the defending pokemon's type. if it is, then calculate damage based on the attacking pokemon's attack stat and the defending pokemon's defense stat. if not, return 0 damage.
-    if (!doesDamage(attackingPokemon, defendingPokemon)) {
+    if (!doesDamage(attackingPokemon, defendingPokemon, move)) {
         return { damageDealt: 0, damageType: 'miss' };
     }
 
     const { attack } = attackingPokemon.stats;
     const { defense } = defendingPokemon.stats;
     const defendingType = defendingPokemon.types[0].name;
-    const hitsType = (key) => move.damage_relations[key].some((type) => type.name === defendingType);
+    const hitsType = (key) => (damageRelations[key] ?? []).some((type) => type.name === defendingType);
 
     let damageType;
     let rawDamage;

@@ -1,10 +1,36 @@
 import express from 'express';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pokemonRouter from '../routes/pokemon.js';
 import movesRouter from '../routes/moves.js';
 
 // Builds the same app as index.js, but listens on a random free port
 // so tests never collide with a dev server running on 3000.
-export const startServer = () =>
+// The pokedex is saved to a fresh temp file, never the real data.json.
+// Pass `seed` to start with existing file contents (a string or an object).
+export const startServer = async ({ seed } = {}) => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'pokedex-test-'));
+    const dataFile = join(dataDir, 'data.json');
+    if (seed !== undefined) {
+        await writeFile(dataFile, typeof seed === 'string' ? seed : JSON.stringify(seed));
+    }
+    process.env.POKEDEX_DATA_FILE = dataFile;
+
+    const server = await listen();
+    return {
+        ...server,
+        dataFile,
+        readData: async () => JSON.parse(await readFile(dataFile, 'utf8')),
+        close: async () => {
+            await server.close();
+            delete process.env.POKEDEX_DATA_FILE;
+            await rm(dataDir, { recursive: true, force: true });
+        },
+    };
+};
+
+const listen = () =>
     new Promise((resolve) => {
         const app = express();
         app.use(express.json());

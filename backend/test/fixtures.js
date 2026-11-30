@@ -40,27 +40,48 @@ export const tackleApi = {
     type: { name: 'normal', url: 'https://pokeapi.co/api/v2/type/1/' },
 };
 
-// Shapes used by POST /moves/attack (see comments in moveController.js).
-export const fireMove = {
-    name: 'ember',
+// Builds a PokeAPI pokemon response with round numbers, for battle math.
+export const pokemonApi = (id, name, type, { attack = 120, defense = 40, moves = [] } = {}) => ({
+    id,
+    name,
+    sprites: { front_default: `https://img.example/${id}.png` },
+    stats: stats(100, attack, defense, 50, 50, 50),
+    types: [{ type: { name: type, url: `https://pokeapi.co/api/v2/type/${type}/` } }],
+    moves: moves.map((m) => ({ move: { name: m, url: `https://pokeapi.co/api/v2/move/${m}/` } })),
+});
+
+const moveApi = (id, name, type, typeId, accuracy, power) => ({
+    id,
+    name,
+    accuracy,
+    power,
+    pp: 25,
+    target: { name: 'selected-pokemon', url: 'https://pokeapi.co/api/v2/move-target/10/' },
+    type: { name: type, url: `https://pokeapi.co/api/v2/type/${typeId}/` },
+});
+
+export const emberApi = moveApi(52, 'ember', 'fire', 10, 100, 40);
+export const fireBlastApi = moveApi(126, 'fire-blast', 'fire', 10, 85, 110);
+export const swiftApi = moveApi(129, 'swift', 'normal', 1, null, 60); // never misses
+
+const typeRef = (name) => ({ name, url: `https://pokeapi.co/api/v2/type/${name}/` });
+
+export const fireTypeApi = {
+    id: 10,
+    name: 'fire',
     damage_relations: {
         no_damage_to: [],
-        half_damage_to: [{ name: 'water' }, { name: 'fire' }, { name: 'rock' }],
-        double_damage_to: [{ name: 'grass' }, { name: 'ice' }, { name: 'bug' }],
+        half_damage_to: ['fire', 'water', 'rock', 'dragon'].map(typeRef),
+        double_damage_to: ['grass', 'ice', 'bug', 'steel'].map(typeRef),
     },
 };
 
-export const normalMove = {
-    name: 'tackle',
+export const normalTypeApi = {
+    id: 1,
+    name: 'normal',
     damage_relations: {
-        no_damage_to: [{ name: 'ghost' }],
-        half_damage_to: [{ name: 'rock' }, { name: 'steel' }],
+        no_damage_to: [typeRef('ghost')],
+        half_damage_to: ['rock', 'steel'].map(typeRef),
         double_damage_to: [],
     },
 };
-
-export const battler = (type, { attack = 120, defense = 40, accuracy = 100 } = {}) => ({
-    accuracy,
-    types: [{ name: type }],
-    stats: { hp: 100, attack, defense, speed: 50 },
-});

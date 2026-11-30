@@ -1,4 +1,11 @@
 import { isValidName, isValidPokemonId } from "./validation.js";
+import {
+    getAllPokemon,
+    findPokemonById,
+    findPokemonByName,
+    addPokemon,
+    removePokemon
+} from "../store.js";
 
 const pokeBaseUrl = 'https://pokeapi.co/api/v2/pokemon/';
 
@@ -12,16 +19,13 @@ const pokemonData = {
 }
 
 
-const searchByName = ( name ) => {
+const searchByName = async ( name ) => {
     if (isValidName(name)){
-        const matchingPokemon = pokemonArray.find((p) => p.name.toLowerCase() === name.toLowerCase());
+        const matchingPokemon = await findPokemonByName(name);
         return matchingPokemon ? matchingPokemon : null;
     }
     return;
 }
-
-// fake pokemon array for now. will be replaced with db later
-let pokemonArray = []
 
 // function to fetch pokemon data from the pokeapi
 const fetchPokemonDataExternal = async (id) => {
@@ -64,7 +68,7 @@ export const getPokemon = async (req, res) => {
     console.log('getting by name..')
 
     if (name) {
-        const foundPokemon = getPokemonByName(name)
+        const foundPokemon = await getPokemonByName(name)
         if (foundPokemon){
             res.status(200).send(foundPokemon)
             return;
@@ -72,12 +76,12 @@ export const getPokemon = async (req, res) => {
         res.status(404).send({error: 'Pokemon not found'})
         return;
     }
-    // else just return the pokeArray (or db later)
-    res.status(200).send(pokemonArray)
+    // else return the whole pokedex
+    res.status(200).send(await getAllPokemon())
 }
 
-const getPokemonByName = (name) => {
-    const foundPokemon = searchByName(name);
+const getPokemonByName = async (name) => {
+    const foundPokemon = await searchByName(name);
     return foundPokemon
 };
 
@@ -91,7 +95,7 @@ export const getPokemonById = async (req, res) => {
         return;
     }
 
-    const foundPokemon = pokemonArray.find((p) => p.id == id)
+    const foundPokemon = await findPokemonById(id)
     console.log('found by id: ', foundPokemon)
     if (!foundPokemon) {
         res.status(404).send({ error: 'Pokemon not found in your pokedex.' });
@@ -110,18 +114,26 @@ export const addPokemonToPokedex = async (req, res) => {
         return;
     }
 
-    if (pokemonArray.some(pokemon => pokemon.id == id)) {
-        res.status(400).send({ error: 'Pokemon already exists in your collection.' });
+    const alreadyExists = { error: 'Pokemon already exists in your collection.' };
+
+    // Check before calling PokeAPI so duplicates fail fast
+    if (await findPokemonById(id)) {
+        res.status(400).send(alreadyExists);
         return;
-    } else {
-        const pokemonData = await fetchPokemonDataExternal(id);
-        if (pokemonData) {
-            pokemonArray.push(pokemonData);
-            res.status(201).send(pokemonData);
-        } else {
-            res.status(404).send({ error: 'Pokemon not found in the external API.' });
-        }
     }
+
+    const pokemonData = await fetchPokemonDataExternal(id);
+    if (!pokemonData) {
+        res.status(404).send({ error: 'Pokemon not found in the external API.' });
+        return;
+    }
+
+    // addPokemon checks again, in case another request saved it while we fetched
+    if (!(await addPokemon(pokemonData))) {
+        res.status(400).send(alreadyExists);
+        return;
+    }
+    res.status(201).send(pokemonData);
 };
 
 export const removePokemonFromPokedex = async (req, res) => {
@@ -133,9 +145,7 @@ export const removePokemonFromPokedex = async (req, res) => {
     }
 
     // try to delete the id. if you cant, return a message saying you haven't encountered that pokemon
-    const index = pokemonArray.findIndex(pokemonArray => pokemonArray.id == id);
-    if (index !== -1) {
-        pokemonArray.splice(index, 1);
+    if (await removePokemon(id)) {
         res.status(200).send({ message: 'Pokemon deleted successfully.' });
     } else {
         res.status(404).send({ error: 'You have not encountered that Pokemon. Cannot delete.' });
