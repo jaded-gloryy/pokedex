@@ -21,9 +21,7 @@ describe('/moves routes', () => {
     });
 
     describe('GET /moves/:name', () => {
-        it('returns move data fetched from PokeAPI', {
-            todo: 'fetchMoveFromPokeAPI assigns to undeclared `data` and never awaits response.json(), so no response is sent',
-        }, async () => {
+        it('returns move data fetched from PokeAPI', async () => {
             const res = await call(server.baseUrl, 'GET', '/moves/tackle');
             assert.equal(res.status, 200);
             assert.equal(res.body.id, 33);
@@ -35,9 +33,7 @@ describe('/moves routes', () => {
             assert.ok(res.body.target, 'response should include the move target');
         });
 
-        it('returns 404 for an unknown move', {
-            todo: 'fetchMoveFromPokeAPI sends nothing when PokeAPI responds with an error',
-        }, async () => {
+        it('returns 404 for an unknown move', async () => {
             const res = await call(server.baseUrl, 'GET', '/moves/not-a-move');
             assert.equal(res.status, 404);
         });
@@ -49,9 +45,7 @@ describe('/moves routes', () => {
         const hit = (t) => t.mock.method(Math, 'random', () => 0);
         const miss = (t) => t.mock.method(Math, 'random', () => 0.99);
 
-        const bugNote = 'damageDealt assigns to undeclared `updatedDamageSummary`, which throws and returns 500';
-
-        it('deals normal damage when the type has no modifier', { todo: bugNote }, async (t) => {
+        it('deals normal damage when the type has no modifier', async (t) => {
             hit(t);
             const res = await call(server.baseUrl, 'POST', '/moves/attack', {
                 attackingPokemon: battler('fire', { attack: 120 }),
@@ -62,7 +56,7 @@ describe('/moves routes', () => {
             assert.deepEqual(res.body, { damageDealt: 80, damageType: 'normal' });
         });
 
-        it('deals double damage against a weak type', { todo: bugNote }, async (t) => {
+        it('deals double damage against a weak type', async (t) => {
             hit(t);
             const res = await call(server.baseUrl, 'POST', '/moves/attack', {
                 attackingPokemon: battler('fire', { attack: 120 }),
@@ -73,7 +67,7 @@ describe('/moves routes', () => {
             assert.deepEqual(res.body, { damageDealt: 200, damageType: 'double' });
         });
 
-        it('deals half damage against a resistant type', { todo: bugNote }, async (t) => {
+        it('deals half damage against a resistant type', async (t) => {
             hit(t);
             const res = await call(server.baseUrl, 'POST', '/moves/attack', {
                 attackingPokemon: battler('fire', { attack: 120 }),
@@ -84,7 +78,18 @@ describe('/moves routes', () => {
             assert.deepEqual(res.body, { damageDealt: 20, damageType: 'half' });
         });
 
-        it('deals no damage against an immune type', { todo: bugNote }, async (t) => {
+        it('never returns negative damage', async (t) => {
+            hit(t);
+            const res = await call(server.baseUrl, 'POST', '/moves/attack', {
+                attackingPokemon: battler('fire', { attack: 60 }),
+                defendingPokemon: battler('water', { defense: 50 }),
+                move: fireMove,
+            });
+            assert.equal(res.status, 200);
+            assert.deepEqual(res.body, { damageDealt: 0, damageType: 'half' });
+        });
+
+        it('deals no damage against an immune type', async (t) => {
             hit(t);
             const res = await call(server.baseUrl, 'POST', '/moves/attack', {
                 attackingPokemon: battler('normal', { attack: 120 }),
@@ -95,9 +100,7 @@ describe('/moves routes', () => {
             assert.deepEqual(res.body, { damageDealt: 0, damageType: 'none' });
         });
 
-        it('deals no damage when the attack misses', {
-            todo: 'damageDealt returns a bare 0 on a miss instead of a damage summary object',
-        }, async (t) => {
+        it('deals no damage when the attack misses', async (t) => {
             miss(t);
             const res = await call(server.baseUrl, 'POST', '/moves/attack', {
                 attackingPokemon: battler('fire', { accuracy: 50 }),
@@ -108,9 +111,7 @@ describe('/moves routes', () => {
             assert.equal(res.body.damageDealt, 0);
         });
 
-        it('rejects a request missing pokemon or move with 400', {
-            todo: 'attackPokemon has no input validation, so bad input becomes a 500',
-        }, async () => {
+        it('rejects a request missing pokemon or move with 400', async () => {
             const res = await call(server.baseUrl, 'POST', '/moves/attack', {});
             assert.equal(res.status, 400);
         });

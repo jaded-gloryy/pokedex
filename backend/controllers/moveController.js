@@ -53,29 +53,53 @@ const damageSummary = {
 export const fetchMoveFromPokeAPI = async (req, res) => {
     const name = req.params.name;
     try {
-        const response = await fetch(`${moveBaseUrl}/${name}`)
-        if (response.ok){
-            data = response.json()
-            const moveData = {
-                id: data.id,
-                name: data.name,
-                accuracy: data.accuracy,
-                power: data.power,
-                pp: data.pp,
-                target: data.target,
-                type: data.type.keys().map(() => {})
-
-            }
-            res.status(200).send(moveData)
+        const response = await fetch(`${moveBaseUrl}${encodeURIComponent(name)}`)
+        if (!response.ok) {
+            res.status(response.status === 404 ? 404 : 502).send({ error: 'Move not found in the external API.' });
+            return;
         }
+
+        const data = await response.json()
+        const moveData = {
+            id: data.id,
+            name: data.name,
+            accuracy: data.accuracy,
+            power: data.power,
+            pp: data.pp,
+            target: data.target?.name,
+            type: { name: data.type?.name, url: data.type?.url }
+        }
+        res.status(200).send(moveData)
     } catch (error) {
-        console.error('Error fetching Pokemon data:', error);
+        console.error('Error fetching move data:', error);
+        res.status(500).send({ error: 'Internal server error' });
     }
 }
 
+const isValidBattler = (pokemon) =>
+    pokemon?.stats &&
+    typeof pokemon.stats.attack === 'number' &&
+    typeof pokemon.stats.defense === 'number' &&
+    Array.isArray(pokemon.types) &&
+    pokemon.types.length > 0;
+
+const isValidMove = (move) =>
+    move?.damage_relations &&
+    ['no_damage_to', 'half_damage_to', 'double_damage_to'].every((key) =>
+        Array.isArray(move.damage_relations[key])
+    );
+
 // attack pokemon
 export const attackPokemon = async (req, res) => {
-    const { attackingPokemon, defendingPokemon, move } = req.body;
+    const { attackingPokemon, defendingPokemon, move } = req.body ?? {};
+
+    if (!isValidBattler(attackingPokemon) || !isValidBattler(defendingPokemon) || !isValidMove(move)) {
+        res.status(400).send({
+            error: 'Request body needs attackingPokemon and defendingPokemon (with stats and types) and a move with damage_relations.'
+        });
+        return;
+    }
+
     try {
         const damageSummary = damageDealt(attackingPokemon, defendingPokemon, move);
         res.status(200).send(damageSummary);
@@ -112,41 +136,30 @@ const attacksFirst = (pokemon1, pokemon2) => {
 const damageDealt = (attackingPokemon, defendingPokemon, move) => {
 // first see if the move is effective against the defending pokemon's type. if it is, then calculate damage based on the attacking pokemon's attack stat and the defending pokemon's defense stat. if not, return 0 damage.
     if (!doesDamage(attackingPokemon, defendingPokemon)) {
-        return 0;
+        return { damageDealt: 0, damageType: 'miss' };
     }
 
-    var damageSummary = {
-        damageDealt: 0,
-        damageType: '',
-    }
+    const { attack } = attackingPokemon.stats;
+    const { defense } = defendingPokemon.stats;
+    const defendingType = defendingPokemon.types[0].name;
+    const hitsType = (key) => move.damage_relations[key].some((type) => type.name === defendingType);
 
-    if (move.damage_relations.no_damage_to.some((type) => type.name === defendingPokemon.types[0].name)) {
-        const summary = {
-            damageDealt: 0,
-            damageType: 'none',
-        }
-
-        updatedDamageSummary =  {...damageSummary, ...summary}
-    } else if (move.damage_relations.half_damage_to.some((type) => type.name === defendingPokemon.types[0].name)) {
-        const summary = {
-            damageDealt: Math.floor(attackingPokemon.stats.attack / 2) - defendingPokemon.stats.defense,
-            damageType: 'half',
-        }
-
-        updatedDamageSummary =  {...damageSummary, ...summary}
-    } else if (move.damage_relations.double_damage_to.some((type) => type.name === defendingPokemon.types[0].name)) {
-        const summary = {
-            damageDealt: Math.floor(attackingPokemon.stats.attack * 2) - defendingPokemon.stats.defense,
-            damageType: 'double',
-        }
-        updatedDamageSummary =  {...damageSummary, ...summary}
+    let damageType;
+    let rawDamage;
+    if (hitsType('no_damage_to')) {
+        damageType = 'none';
+        rawDamage = 0;
+    } else if (hitsType('half_damage_to')) {
+        damageType = 'half';
+        rawDamage = Math.floor(attack / 2) - defense;
+    } else if (hitsType('double_damage_to')) {
+        damageType = 'double';
+        rawDamage = Math.floor(attack * 2) - defense;
     } else {
-        const summary = {
-            damageDealt: attackingPokemon.stats.attack - defendingPokemon.stats.defense,
-            damageType: 'normal',
-        }
-        updatedDamageSummary =  {...damageSummary, ...summary}
+        damageType = 'normal';
+        rawDamage = attack - defense;
     }
 
-    return updatedDamageSummary;
+    // Damage can't heal the defender, so never go below 0.
+    return { damageDealt: Math.max(0, rawDamage), damageType };
 };
