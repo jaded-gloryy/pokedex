@@ -72,6 +72,7 @@ const fetchJson = async (url, notFoundMessage) => {
 
 // PokeAPI serves a move at the same URL by id or by name, e.g. /move/52 or /move/ember
 const getMove = async (idOrName) => {
+    console.log('fetching move from pokeapi: ', `${moveBaseUrl}${encodeURIComponent(idOrName)}`)
     const data = await fetchJson(`${moveBaseUrl}${encodeURIComponent(idOrName)}`, 'Move not found in the external API.');
     return {
         id: data.id,
@@ -101,6 +102,7 @@ const sendError = (res, error, logLabel) => {
 
 // get move by id
 export const fetchMoveFromPokeAPI = async (req, res) => {
+    console.log('fetching move by id: ', req.params.id)
     const id = req.params.id;
     try {
         // Move ids are positive whole numbers, e.g. 52 for ember
