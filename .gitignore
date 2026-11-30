@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Local environment settings
+.env
+.env.*
+!.env.example
+
+# Local pokedex data. Tests use temp files, so this is only your own game state.
+backend/data.json
+backend/data.json.tmp
+
+# Logs
+npm-debug.log*
+
+# OS files
+.DS_Store
