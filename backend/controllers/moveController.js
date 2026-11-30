@@ -19,7 +19,6 @@ const typeData = {
 const damageSummary = {
     damageDealt: Number,
     damageType: String,
-    updatedHp: Number,
 }
 
 // attackingPokemon / defendingPokemon = {
@@ -74,6 +73,18 @@ export const fetchMoveFromPokeAPI = async (req, res) => {
     }
 }
 
+// attack pokemon
+export const attackPokemon = async (req, res) => {
+    const { attackingPokemon, defendingPokemon, move } = req.body;
+    try {
+        const damageSummary = damageDealt(attackingPokemon, defendingPokemon, move);
+        res.status(200).send(damageSummary);
+    } catch (error) {
+        console.error('Error attacking Pokemon:', error);
+        res.status(500).send({ error: 'Internal server error' });
+    }
+}
+
 const doesDamage = (attackingPokemon, defendingPokemon) => {
     // Compare the attack stat of the attacking Pokémon with the defense stat of the defending Pokémon and return true if the attack is greater than the defense, otherwise return false
     const accuracyHit = Math.random() * 100 <= attackingPokemon.accuracy ? true : false;
@@ -82,14 +93,14 @@ const doesDamage = (attackingPokemon, defendingPokemon) => {
 
 
 // Helper functions
-const updateHp = (hp, damage) => {
-    // Update the HP of the defending Pokémon after taking damage
-    hp -= damage;
-    if (hp < 0) {
-        hp = 0;
-    }
-    return hp;
-};
+// const updateHp = (hp, damage) => {
+//     // Update the HP of the defending Pokémon after taking damage
+//     hp -= damage;
+//     if (hp < 0) {
+//         hp = 0;
+//     }
+//     return hp;
+// };
 
 const attacksFirst = (pokemon1, pokemon2) => {
     // Compare the speed stats of the two Pokémon and return the one with the higher speed
@@ -107,14 +118,12 @@ const damageDealt = (attackingPokemon, defendingPokemon, move) => {
     var damageSummary = {
         damageDealt: 0,
         damageType: '',
-        updatedHp: defendingPokemon.stats.hp
     }
 
     if (move.damage_relations.no_damage_to.some((type) => type.name === defendingPokemon.types[0].name)) {
         const summary = {
             damageDealt: 0,
             damageType: 'none',
-            updatedHp: defendingPokemon.stats.hp
         }
 
         updatedDamageSummary =  {...damageSummary, ...summary}
@@ -122,7 +131,6 @@ const damageDealt = (attackingPokemon, defendingPokemon, move) => {
         const summary = {
             damageDealt: Math.floor(attackingPokemon.stats.attack / 2) - defendingPokemon.stats.defense,
             damageType: 'half',
-            updatedHp: updateHp(defendingPokemon.stats.hp, Math.floor(attackingPokemon.stats.attack / 2) - defendingPokemon.stats.defense)
         }
 
         updatedDamageSummary =  {...damageSummary, ...summary}
@@ -130,22 +138,15 @@ const damageDealt = (attackingPokemon, defendingPokemon, move) => {
         const summary = {
             damageDealt: Math.floor(attackingPokemon.stats.attack * 2) - defendingPokemon.stats.defense,
             damageType: 'double',
-            updatedHp: updateHp(defendingPokemon.stats.hp, Math.floor(attackingPokemon.stats.attack * 2) - defendingPokemon.stats.defense)
         }
         updatedDamageSummary =  {...damageSummary, ...summary}
     } else {
         const summary = {
             damageDealt: attackingPokemon.stats.attack - defendingPokemon.stats.defense,
             damageType: 'normal',
-            updatedHp: updateHp(defendingPokemon.stats.hp, attackingPokemon.stats.attack - defendingPokemon.stats.defense)
         }
         updatedDamageSummary =  {...damageSummary, ...summary}
     }
 
-    //may also want to return the damage type (double, half, normal)  and so that the frontend can display it to the user.
     return updatedDamageSummary;
 };
-
-
-// endpoint calculateDamage
-

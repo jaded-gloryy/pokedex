@@ -1,9 +1,13 @@
 import express from 'express';
-import { fetchMoveFromPokeAPI } from '../controllers/moveController.js';
+import { 
+    attackPokemon,
+    fetchMoveFromPokeAPI
+ } from '../controllers/moveController.js';
 
 const movesRouter = express.Router();
 
 
 movesRouter.get('/:name', fetchMoveFromPokeAPI);
+movesRouter.post('/attack', attackPokemon);
 
 export default movesRouter;
