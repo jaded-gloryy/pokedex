@@ -27,7 +27,7 @@ const damageSummary = {
 // POST /moves/attack body = {
 //     attackingPokemonId: Number,   must be in the pokedex
 //     defendingPokemonId: Number,   must be in the pokedex
-//     move: String                  a move name the attacker knows, e.g. 'ember'
+//     moveId: Number                id of a move the attacker knows, e.g. 52 for ember
 // }
 
 // pokemonData = {
@@ -85,6 +85,16 @@ const getMove = async (idOrName) => {
     };
 };
 
+// Move ids are positive whole numbers, e.g. 52 for ember. Accepts 52 or "52".
+const isValidMoveId = (id) =>
+    (typeof id === 'number' || typeof id === 'string') && /^[1-9]\d*$/.test(String(id));
+
+// Saved moves look like { name, url: 'https://pokeapi.co/api/v2/move/52/' }
+const moveIdFromUrl = (url) => {
+    const match = /\/move\/(\d+)\/?$/.exec(url ?? '');
+    return match ? Number(match[1]) : null;
+};
+
 // typeUrl comes from a move's type, e.g. https://pokeapi.co/api/v2/type/10/
 const getType = async (typeUrl) => {
     const data = await fetchJson(typeUrl, 'Move type not found in the external API.');
@@ -105,8 +115,7 @@ export const fetchMoveFromPokeAPI = async (req, res) => {
     console.log('fetching move by id: ', req.params.id)
     const id = req.params.id;
     try {
-        // Move ids are positive whole numbers, e.g. 52 for ember
-        if (!/^[1-9]\d*$/.test(id)) {
+        if (!isValidMoveId(id)) {
             res.status(400).send({ error: 'Invalid move ID. Use a positive whole number, e.g. /moves/52.' });
             return;
         }
@@ -136,7 +145,7 @@ export const fetchMoveFromPokeAPIByName = async (req, res) => {
 
 // attack pokemon
 export const attackPokemon = async (req, res) => {
-    const { attackingPokemonId: attackingPokemonId, defendingPokemonId: defendingPokemonId, move: moveName } = req.body ?? {};
+    const { attackingPokemonId, defendingPokemonId, moveId } = req.body ?? {};
 
     if (!isValidPokemonId(attackingPokemonId) || !isValidPokemonId(defendingPokemonId)) {
         res.status(400).send({ error: 'attackingPokemonId and defendingPokemonId must be integers between 0 and 150.' });
@@ -146,8 +155,8 @@ export const attackPokemon = async (req, res) => {
         res.status(400).send({ error: 'A Pokemon cannot attack itself.' });
         return;
     }
-    if (typeof moveName !== 'string' || moveName.trim() === '') {
-        res.status(400).send({ error: 'move must be the name of a move, e.g. "ember".' });
+    if (!isValidMoveId(moveId)) {
+        res.status(400).send({ error: 'moveId must be a positive whole number, e.g. 52 for ember.' });
         return;
     }
 
@@ -158,14 +167,14 @@ export const attackPokemon = async (req, res) => {
         return;
     }
 
-    const normalizedMove = moveName.trim().toLowerCase();
-    if (!attackingPokemon.moves.some((m) => m.name === normalizedMove)) {
-        res.status(400).send({ error: `${attackingPokemon.name} does not know ${normalizedMove}.` });
+    // Check the attacker knows the move before calling PokeAPI
+    if (!attackingPokemon.moves.some((m) => moveIdFromUrl(m.url) === Number(moveId))) {
+        res.status(400).send({ error: `${attackingPokemon.name} does not know move ${moveId}.` });
         return;
     }
 
     try {
-        const move = await getMove(normalizedMove);
+        const move = await getMove(Number(moveId));
         const moveType = await getType(move.type.url);
         const summary = damageDealt(attackingPokemon, defendingPokemon, move, moveType.damage_relations);
         res.status(200).send(summary);

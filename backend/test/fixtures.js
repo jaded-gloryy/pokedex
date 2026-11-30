@@ -47,7 +47,8 @@ export const pokemonApi = (id, name, type, { attack = 120, defense = 40, moves =
     sprites: { front_default: `https://img.example/${id}.png` },
     stats: stats(100, attack, defense, 50, 50, 50),
     types: [{ type: { name: type, url: `https://pokeapi.co/api/v2/type/${type}/` } }],
-    moves: moves.map((m) => ({ move: { name: m, url: `https://pokeapi.co/api/v2/move/${m}/` } })),
+    // moves are [{ id, name }], saved with PokeAPI-style URLs that end in the id
+    moves: moves.map((m) => ({ move: { name: m.name, url: `https://pokeapi.co/api/v2/move/${m.id}/` } })),
 });
 
 const moveApi = (id, name, type, typeId, accuracy, power) => ({
