@@ -82,9 +82,7 @@ describe('/pokemon routes', () => {
             assert.equal(res.status, 400);
         });
 
-        it('rejects a request with no body with 400', {
-            todo: 'Express 5 leaves req.body undefined, so req.body.id throws and the server returns 500',
-        }, async () => {
+        it('rejects a request with no body with 400', async () => {
             const res = await call(server.baseUrl, 'POST', '/pokemon');
             assert.equal(res.status, 400);
         });
@@ -145,9 +143,7 @@ describe('/pokemon routes', () => {
             assert.equal(res.status, 400);
         });
 
-        it('returns 404 for a valid id that is not in the pokedex', {
-            todo: 'getPokemonById sends 200 with an empty body when nothing matches',
-        }, async () => {
+        it('returns 404 for a valid id that is not in the pokedex', async () => {
             const res = await call(server.baseUrl, 'GET', '/pokemon/2');
             assert.equal(res.status, 404);
         });

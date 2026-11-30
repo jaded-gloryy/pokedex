@@ -93,12 +93,17 @@ export const getPokemonById = async (req, res) => {
 
     const foundPokemon = pokemonArray.find((p) => p.id == id)
     console.log('found by id: ', foundPokemon)
+    if (!foundPokemon) {
+        res.status(404).send({ error: 'Pokemon not found in your pokedex.' });
+        return;
+    }
     res.status(200).send(foundPokemon)
 };
 
 
 export const addPokemonToPokedex = async (req, res) => {
-    const id = req.body.id;
+    // Express 5 leaves req.body undefined when no JSON body is sent
+    const id = req.body?.id;
 
     if (!isValidPokemonId(id)) {
         res.status(400).send({ error: 'Invalid Pokemon ID. Please provide an integer between 0 and 150.' });
