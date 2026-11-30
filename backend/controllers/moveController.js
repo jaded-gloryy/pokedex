@@ -19,9 +19,21 @@ const typeData = {
   damage_relations: Object
 }
 
+// Full report of one attack, returned by POST /moves/attack
 const damageSummary = {
-    damageDealt: Number,
-    damageType: String,
+    damageDealt: Number,          // damage actually dealt, never below 0
+    damageType: String,           // 'miss' | 'none' | 'half' | 'double' | 'normal' (kept for older clients)
+    outcome: String,              // 'miss' | 'blocked' | 'no-effect' | 'hit'
+    doesDamage: Boolean,          // true when damageDealt > 0
+    message: String,              // e.g. "charmander used ember. It's super effective! bulbasaur took 55 damage."
+    attacker: Object,             // { id, name, types, attack }
+    defender: Object,             // { id, name, types, defense }
+    move: Object,                 // { id, name, type, power, accuracy }
+    accuracyCheck: Object,        // { needed, roll, hit } roll is null for moves that never miss
+    attackBeatsDefense: Boolean,  // damage only gets through when attack > defense
+    effectiveness: String,        // 'none' | 'half' | 'double' | 'normal', against the defender's first type
+    effectivenessAgainst: String, // the defender type used for effectiveness
+    rawDamage: Number,            // formula result before clamping, null if the attack never landed
 }
 
 // POST /moves/attack body = {
@@ -176,18 +188,31 @@ export const attackPokemon = async (req, res) => {
     try {
         const move = await getMove(Number(moveId));
         const moveType = await getType(move.type.url);
-        const summary = damageDealt(attackingPokemon, defendingPokemon, move, moveType.damage_relations);
-        res.status(200).send(summary);
+        const report = buildAttackReport(attackingPokemon, defendingPokemon, move, moveType.damage_relations);
+        res.status(200).send(report);
     } catch (error) {
         sendError(res, error, 'Error attacking Pokemon:');
     }
 }
 
-const doesDamage = (attackingPokemon, defendingPokemon, move) => {
-    // The move hits based on its accuracy. Moves with null accuracy never miss.
-    // It only does damage if the attacker's attack beats the defender's defense.
-    const accuracyHit = move.accuracy == null || Math.random() * 100 <= move.accuracy;
-    return accuracyHit && attackingPokemon.stats.attack > defendingPokemon.stats.defense;
+// The move hits based on its accuracy. Moves with null accuracy never miss.
+const rollAccuracy = (move) => {
+    if (move.accuracy == null) {
+        return { needed: null, roll: null, hit: true };
+    }
+    const roll = Math.round(Math.random() * 100 * 100) / 100; // 0-100, two decimals
+    return { needed: move.accuracy, roll, hit: roll <= move.accuracy };
+};
+
+// How the move's type matches up against the defender's first type.
+const getEffectiveness = (defendingPokemon, damageRelations) => {
+    const against = defendingPokemon.types[0].name;
+    const hitsType = (key) => (damageRelations[key] ?? []).some((type) => type.name === against);
+
+    if (hitsType('no_damage_to')) return { effectiveness: 'none', against };
+    if (hitsType('half_damage_to')) return { effectiveness: 'half', against };
+    if (hitsType('double_damage_to')) return { effectiveness: 'double', against };
+    return { effectiveness: 'normal', against };
 };
 
 
@@ -206,35 +231,83 @@ const attacksFirst = (pokemon1, pokemon2) => {
     return pokemon1.stats.speed > pokemon2.stats.speed ? pokemon1 : pokemon2;
 };
 
-// after getting the specific move data, compare the move cuurent pokemon's stats and type, calculate damage and return the damage
-// can also look up what the defending pokemon is weak against (*_damage_from)
-const damageDealt = (attackingPokemon, defendingPokemon, move, damageRelations) => {
-// first see if the move is effective against the defending pokemon's type. if it is, then calculate damage based on the attacking pokemon's attack stat and the defending pokemon's defense stat. if not, return 0 damage.
-    if (!doesDamage(attackingPokemon, defendingPokemon, move)) {
-        return { damageDealt: 0, damageType: 'miss' };
+const calculateRawDamage = (attack, defense, effectiveness) => {
+    switch (effectiveness) {
+        case 'none': return 0;
+        case 'half': return Math.floor(attack / 2) - defense;
+        case 'double': return Math.floor(attack * 2) - defense;
+        default: return attack - defense;
     }
+};
 
+const effectivenessMessages = {
+    double: " It's super effective!",
+    half: " It's not very effective.",
+    normal: '',
+};
+
+// Runs one attack and reports every step: accuracy roll, attack vs defense,
+// type effectiveness and the damage formula.
+const buildAttackReport = (attackingPokemon, defendingPokemon, move, damageRelations) => {
     const { attack } = attackingPokemon.stats;
     const { defense } = defendingPokemon.stats;
-    const defendingType = defendingPokemon.types[0].name;
-    const hitsType = (key) => (damageRelations[key] ?? []).some((type) => type.name === defendingType);
 
-    let damageType;
-    let rawDamage;
-    if (hitsType('no_damage_to')) {
-        damageType = 'none';
-        rawDamage = 0;
-    } else if (hitsType('half_damage_to')) {
-        damageType = 'half';
-        rawDamage = Math.floor(attack / 2) - defense;
-    } else if (hitsType('double_damage_to')) {
-        damageType = 'double';
-        rawDamage = Math.floor(attack * 2) - defense;
+    const accuracyCheck = rollAccuracy(move);
+    const attackBeatsDefense = attack > defense;
+    const { effectiveness, against } = getEffectiveness(defendingPokemon, damageRelations);
+
+    // Damage is only calculated when the move lands and gets past defense
+    const landed = accuracyCheck.hit && attackBeatsDefense;
+    const rawDamage = landed ? calculateRawDamage(attack, defense, effectiveness) : null;
+    // Damage can't heal the defender, so never go below 0.
+    const damageDealt = landed ? Math.max(0, rawDamage) : 0;
+
+    let outcome;
+    let message = `${attackingPokemon.name} used ${move.name}`;
+    if (!accuracyCheck.hit) {
+        outcome = 'miss';
+        message += ', but it missed.';
+    } else if (!attackBeatsDefense) {
+        outcome = 'blocked';
+        message += `, but ${defendingPokemon.name}'s defense was too high.`;
+    } else if (effectiveness === 'none') {
+        outcome = 'no-effect';
+        message += `. It has no effect on ${defendingPokemon.name}.`;
     } else {
-        damageType = 'normal';
-        rawDamage = attack - defense;
+        outcome = 'hit';
+        message += `.${effectivenessMessages[effectiveness]} ${defendingPokemon.name} took ${damageDealt} damage.`;
     }
 
-    // Damage can't heal the defender, so never go below 0.
-    return { damageDealt: Math.max(0, rawDamage), damageType };
+    return {
+        damageDealt,
+        // Older clients read damageType: 'miss' whenever the attack didn't land
+        damageType: landed ? effectiveness : 'miss',
+        outcome,
+        doesDamage: damageDealt > 0,
+        message,
+        attacker: {
+            id: attackingPokemon.id,
+            name: attackingPokemon.name,
+            types: attackingPokemon.types.map((t) => t.name),
+            attack,
+        },
+        defender: {
+            id: defendingPokemon.id,
+            name: defendingPokemon.name,
+            types: defendingPokemon.types.map((t) => t.name),
+            defense,
+        },
+        move: {
+            id: move.id,
+            name: move.name,
+            type: move.type.name,
+            power: move.power,
+            accuracy: move.accuracy,
+        },
+        accuracyCheck,
+        attackBeatsDefense,
+        effectiveness,
+        effectivenessAgainst: against,
+        rawDamage,
+    };
 };

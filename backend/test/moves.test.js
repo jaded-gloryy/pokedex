@@ -19,6 +19,7 @@ const WATER = 7;
 const NORMAL = 19;
 const GHOST = 92;
 const WATER_TANK = 9;
+const WALL = 95; // defense higher than the attacker's attack
 const NOT_IN_POKEDEX = 25;
 
 // PokeAPI move ids
@@ -55,11 +56,12 @@ describe('/moves routes', () => {
             [`/api/v2/pokemon/${NORMAL}`]: pokemonApi(NORMAL, 'rattata', 'normal'),
             [`/api/v2/pokemon/${GHOST}`]: pokemonApi(GHOST, 'gastly', 'ghost'),
             [`/api/v2/pokemon/${WATER_TANK}`]: pokemonApi(WATER_TANK, 'blastoise', 'water', { defense: 100 }),
+            [`/api/v2/pokemon/${WALL}`]: pokemonApi(WALL, 'onix', 'rock', { defense: 160 }),
         });
         server = await startServer();
 
         // Battles only work with pokemon in the pokedex, so catch them first.
-        for (const id of [ATTACKER, GRASS, WATER, NORMAL, GHOST, WATER_TANK]) {
+        for (const id of [ATTACKER, GRASS, WATER, NORMAL, GHOST, WATER_TANK, WALL]) {
             const res = await call(server.baseUrl, 'POST', '/pokemon', { id });
             assert.equal(res.status, 201, `setup: could not add pokemon ${id}`);
         }
@@ -135,53 +137,95 @@ describe('/moves routes', () => {
         const attack = (defendingPokemonId, moveId, attackingPokemonId = ATTACKER) =>
             call(server.baseUrl, 'POST', '/moves/attack', { attackingPokemonId, defendingPokemonId, moveId });
 
+        const assertResult = (res, { damageDealt, damageType, outcome }) => {
+            assert.equal(res.status, 200);
+            assert.equal(res.body.damageDealt, damageDealt);
+            assert.equal(res.body.damageType, damageType);
+            assert.equal(res.body.outcome, outcome);
+            assert.equal(res.body.doesDamage, damageDealt > 0);
+        };
+
+        it('returns a full report of the attack', async (t) => {
+            hit(t);
+            const res = await attack(GRASS, EMBER);
+            assert.equal(res.status, 200);
+            assert.deepEqual(res.body, {
+                damageDealt: 200,
+                damageType: 'double',
+                outcome: 'hit',
+                doesDamage: true,
+                message: "charmander used ember. It's super effective! bulbasaur took 200 damage.",
+                attacker: { id: ATTACKER, name: 'charmander', types: ['fire'], attack: 120 },
+                defender: { id: GRASS, name: 'bulbasaur', types: ['grass'], defense: 40 },
+                move: { id: EMBER, name: 'ember', type: 'fire', power: 40, accuracy: 100 },
+                accuracyCheck: { needed: 100, roll: 0, hit: true },
+                attackBeatsDefense: true,
+                effectiveness: 'double',
+                effectivenessAgainst: 'grass',
+                rawDamage: 240 - 40,
+            });
+        });
+
         it('deals normal damage when the type has no modifier', async (t) => {
             hit(t);
             const res = await attack(NORMAL, EMBER);
-            assert.equal(res.status, 200);
-            assert.deepEqual(res.body, { damageDealt: 80, damageType: 'normal' });
+            assertResult(res, { damageDealt: 80, damageType: 'normal', outcome: 'hit' });
+            assert.equal(res.body.message, 'charmander used ember. rattata took 80 damage.');
         });
 
         it('deals double damage against a weak type', async (t) => {
             hit(t);
             const res = await attack(GRASS, EMBER);
-            assert.equal(res.status, 200);
-            assert.deepEqual(res.body, { damageDealt: 200, damageType: 'double' });
+            assertResult(res, { damageDealt: 200, damageType: 'double', outcome: 'hit' });
         });
 
         it('deals half damage against a resistant type', async (t) => {
             hit(t);
             const res = await attack(WATER, EMBER);
-            assert.equal(res.status, 200);
-            assert.deepEqual(res.body, { damageDealt: 20, damageType: 'half' });
+            assertResult(res, { damageDealt: 20, damageType: 'half', outcome: 'hit' });
+            assert.match(res.body.message, /not very effective/);
         });
 
-        it('never returns negative damage', async (t) => {
+        it('never returns negative damage but reports the raw result', async (t) => {
             hit(t);
             const res = await attack(WATER_TANK, EMBER);
-            assert.equal(res.status, 200);
-            assert.deepEqual(res.body, { damageDealt: 0, damageType: 'half' });
+            assertResult(res, { damageDealt: 0, damageType: 'half', outcome: 'hit' });
+            assert.equal(res.body.rawDamage, 60 - 100);
         });
 
         it('deals no damage against an immune type', async (t) => {
             hit(t);
             const res = await attack(GHOST, SWIFT);
-            assert.equal(res.status, 200);
-            assert.deepEqual(res.body, { damageDealt: 0, damageType: 'none' });
+            assertResult(res, { damageDealt: 0, damageType: 'none', outcome: 'no-effect' });
+            assert.equal(res.body.message, 'charmander used swift. It has no effect on gastly.');
+        });
+
+        it('reports a block when defense beats attack', async (t) => {
+            hit(t);
+            const res = await attack(WALL, EMBER);
+            assertResult(res, { damageDealt: 0, damageType: 'miss', outcome: 'blocked' });
+            assert.equal(res.body.accuracyCheck.hit, true);
+            assert.equal(res.body.attackBeatsDefense, false);
+            assert.equal(res.body.rawDamage, null);
+            assert.equal(res.body.message, "charmander used ember, but onix's defense was too high.");
         });
 
         it('uses the move accuracy to decide a miss', async (t) => {
             miss(t);
             const res = await attack(GRASS, FIRE_BLAST);
-            assert.equal(res.status, 200);
-            assert.deepEqual(res.body, { damageDealt: 0, damageType: 'miss' });
+            assertResult(res, { damageDealt: 0, damageType: 'miss', outcome: 'miss' });
+            assert.deepEqual(res.body.accuracyCheck, { needed: 85, roll: 99, hit: false });
+            assert.equal(res.body.rawDamage, null);
+            // Effectiveness is still reported so you can see what would have happened
+            assert.equal(res.body.effectiveness, 'double');
+            assert.equal(res.body.message, 'charmander used fire-blast, but it missed.');
         });
 
         it('never misses with a move that has no accuracy', async (t) => {
             miss(t);
             const res = await attack(NORMAL, SWIFT);
-            assert.equal(res.status, 200);
-            assert.equal(res.body.damageType, 'normal');
+            assertResult(res, { damageDealt: 80, damageType: 'normal', outcome: 'hit' });
+            assert.deepEqual(res.body.accuracyCheck, { needed: null, roll: null, hit: true });
         });
 
         it('accepts ids sent as numeric strings', async (t) => {
