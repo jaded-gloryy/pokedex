@@ -70,8 +70,9 @@ const fetchJson = async (url, notFoundMessage) => {
     return response.json();
 };
 
-const getMove = async (name) => {
-    const data = await fetchJson(`${moveBaseUrl}${encodeURIComponent(name)}`, 'Move not found in the external API.');
+// PokeAPI serves a move at the same URL by id or by name, e.g. /move/52 or /move/ember
+const getMove = async (idOrName) => {
+    const data = await fetchJson(`${moveBaseUrl}${encodeURIComponent(idOrName)}`, 'Move not found in the external API.');
     return {
         id: data.id,
         name: data.name,
@@ -98,10 +99,33 @@ const sendError = (res, error, logLabel) => {
     res.status(500).send({ error: 'Internal server error' });
 };
 
-// get move by name
+// get move by id
 export const fetchMoveFromPokeAPI = async (req, res) => {
+    const id = req.params.id;
     try {
-        const move = await getMove(req.params.name);
+        // Move ids are positive whole numbers, e.g. 52 for ember
+        if (!/^[1-9]\d*$/.test(id)) {
+            res.status(400).send({ error: 'Invalid move ID. Use a positive whole number, e.g. /moves/52.' });
+            return;
+        }
+        const move = await getMove(id);
+        res.status(200).send(move);
+    } catch (error) {
+        sendError(res, error, 'Error fetching move data:');
+    }
+}
+
+// get move by name: GET /moves?name=ember
+export const fetchMoveFromPokeAPIByName = async (req, res) => {
+    const name = req.query.name;
+    try {
+        // typeof check also rejects ?name=a&name=b, which Express parses as an array
+        if (typeof name !== 'string' || name.trim() === '') {
+            res.status(400).send({ error: 'Invalid move name. Use a query like /moves?name=ember.' });
+            return;
+        }
+        // PokeAPI move names are lowercase, e.g. fire-blast
+        const move = await getMove(name.trim().toLowerCase());
         res.status(200).send(move);
     } catch (error) {
         sendError(res, error, 'Error fetching move data:');
@@ -110,7 +134,7 @@ export const fetchMoveFromPokeAPI = async (req, res) => {
 
 // attack pokemon
 export const attackPokemon = async (req, res) => {
-    const { attackingPokemonId, defendingPokemonId, move: moveName } = req.body ?? {};
+    const { attackingPokemonId: attackingPokemonId, defendingPokemonId: defendingPokemonId, move: moveName } = req.body ?? {};
 
     if (!isValidPokemonId(attackingPokemonId) || !isValidPokemonId(defendingPokemonId)) {
         res.status(400).send({ error: 'attackingPokemonId and defendingPokemonId must be integers between 0 and 150.' });
