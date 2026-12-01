@@ -41,11 +41,11 @@ export const tackleApi = {
 };
 
 // Builds a PokeAPI pokemon response with round numbers, for battle math.
-export const pokemonApi = (id, name, type, { attack = 120, defense = 40, moves = [] } = {}) => ({
+export const pokemonApi = (id, name, type, { attack = 120, defense = 40, speed = 50, moves = [] } = {}) => ({
     id,
     name,
     sprites: { front_default: `https://img.example/${id}.png` },
-    stats: stats(100, attack, defense, 50, 50, 50),
+    stats: stats(100, attack, defense, 50, 50, speed),
     types: [{ type: { name: type, url: `https://pokeapi.co/api/v2/type/${type}/` } }],
     // moves are [{ id, name }], saved with PokeAPI-style URLs that end in the id
     moves: moves.map((m) => ({ move: { name: m.name, url: `https://pokeapi.co/api/v2/move/${m.id}/` } })),
