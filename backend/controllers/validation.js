@@ -18,6 +18,17 @@ export const isValidName = ( name ) => {
 export const isValidMoveId = (id) =>
     (typeof id === 'number' || typeof id === 'string') && /^[1-9]\d*$/.test(String(id));
 
+// Player ids are any non-empty string until there's a user system.
+export const isValidPlayerId = (id) => typeof id === 'string' && id.trim() !== '';
+
+// Error carrying the HTTP status the route should respond with.
+export class HttpError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
 export const sendError = (res, error, logLabel) => {
     if (error instanceof HttpError) {
         res.status(error.status).send({ error: error.message });

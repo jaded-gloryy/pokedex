@@ -9,9 +9,11 @@ import {
 
 const battleRouter = express.Router();
 
-battleRouter.post('/', startBattle);
-battleRouter.get('/:id', getBattleById);
-battleRouter.post('/attack', attackPokemon);
-battleRouter.post('/replace-active', replaceActivePokemon);
-battleRouter.post('/leave', leaveBattle);
-battleRouter.post('/use-item', useItem);
+battleRouter.post('/', startBattle);                                // POST /battle
+battleRouter.get('/:id', getBattleById);                            // GET /battle/:id
+battleRouter.post('/:id/attack', attackPokemon);                    // { playerId, moveId }
+battleRouter.post('/:id/replace-active', replaceActivePokemon);     // { playerId, pokemonId }
+battleRouter.post('/:id/leave', leaveBattle);                       // { playerId }
+battleRouter.post('/:id/use-item', useItem);                        // { playerId, itemName, pokemonId? }
+
+export default battleRouter;
