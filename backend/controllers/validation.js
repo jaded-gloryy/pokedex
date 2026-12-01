@@ -13,3 +13,16 @@ export const isValidName = ( name ) => {
     // check that name only contains letters, no numbers or special chars
     return  /^[A-Za-z]+$/.test(name)
 }
+
+// Move ids are positive whole numbers, e.g. 52 for ember. Accepts 52 or "52".
+export const isValidMoveId = (id) =>
+    (typeof id === 'number' || typeof id === 'string') && /^[1-9]\d*$/.test(String(id));
+
+export const sendError = (res, error, logLabel) => {
+    if (error instanceof HttpError) {
+        res.status(error.status).send({ error: error.message });
+        return;
+    }
+    console.error(logLabel, error);
+    res.status(500).send({ error: 'Internal server error' });
+};
