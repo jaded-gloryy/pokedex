@@ -1,22 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import {
+    HttpError,
     isValidPokemonId,
     isValidMoveId,
     isValidPlayerId,
     sendError
  } from './validation.js';
 import { fetchJson, getMove, rollAccuracy, getEffectiveness } from './moveController.js';
+import { fetchPokemonDataExternal } from './pokemonController.js';
 import { findPokemonById } from '../store.js';
 import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 
 // battle = {
 //     id: String,
-//     status: 'active' | 'finished',
+//     status: 'waiting' | 'active' | 'finished',   'waiting' while teams are picked
 //     turn: Number,
 //     players: { [playerId]: hand },
 //     pendingActions: { [playerId]: action },   cleared once both players have acted
 //     winnerId: String | null,
-//     endReason: 'fainted' | 'forfeit' | null,
+//     endReason: 'fainted' | 'forfeit' | 'cancelled' | null,
 //     log: [{ turn, playerId, action, details }],
 //     createdAt: String,
 //     updatedAt: String
@@ -24,8 +26,9 @@ import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 
 // hand = {
 //     playerId: String,
-//     team: [battlePokemon],
-//     activePokemonId: Number,   species id, unique within one team
+//     isComputer: Boolean,       the server picks this player's team and actions
+//     team: [battlePokemon],     up to MAX_TEAM_SIZE
+//     activePokemonId: Number,   species id, unique within one team; null until the battle starts
 //     items: [{ name, quantity }],
 //     mustSwitch: Boolean        true after the active pokemon faints
 // }
@@ -36,6 +39,7 @@ import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 // }
 
 // action = { type: 'attack', moveId } | { type: 'switch', pokemonId } | { type: 'item', itemName, pokemonId }
+//        | { type: 'pass' }   only the computer, when its pokemon knows no moves
 
 // How much each item heals. Placeholder until items are fleshed out.
 const itemHealing = {
@@ -43,98 +47,170 @@ const itemHealing = {
     'super-potion': 50,
 };
 
+const MAX_TEAM_SIZE = 6;
+const COMPUTER_ID = 'computer';
+// Pokemon ids the computer can pick from. Matches the range isValidPokemonId accepts.
+const COMPUTER_POKEMON_IDS = Array.from({ length: 150 }, (_, i) => i + 1);
+
 // POST /battle body = {
-//     playerIds: [String, String],
-//     teams: { [playerId]: [pokemonId, ...] },   every pokemon must be in the pokedex
+//     playerIds: [String, String]    or [String] with opponent: 'computer'
+//     opponent: 'computer'           optional
 //     items: { [playerId]: [{ name, quantity }] } optional
 // }
-export const startBattle = async (req, res) => {
-    const { playerIds, teams, items = {} } = req.body ?? {};
+// Starts in 'waiting' with empty teams. Fill them with POST /battle/:id/team.
+export const createBattle = (req, res) => {
+    const { playerIds, opponent, items = {} } = req.body ?? {};
+    const vsComputer = opponent === COMPUTER_ID;
 
-    if (!Array.isArray(playerIds) || playerIds.length !== 2 || !playerIds.every(isValidPlayerId)) {
-        res.status(400).send({ error: 'playerIds must be an array of two player id strings.' });
+    if (opponent !== undefined && !vsComputer) {
+        res.status(400).send({ error: "opponent must be 'computer' or left out." });
+        return;
+    }
+    const playerCount = vsComputer ? 1 : 2;
+    if (!Array.isArray(playerIds) || playerIds.length !== playerCount || !playerIds.every(isValidPlayerId)) {
+        res.status(400).send({
+            error: vsComputer
+                ? 'playerIds must be an array with one player id string when playing the computer.'
+                : 'playerIds must be an array of two player id strings.',
+        });
         return;
     }
     if (playerIds[0] === playerIds[1]) {
         res.status(400).send({ error: 'A player cannot battle themselves.' });
         return;
     }
-
-    try {
-        const players = {};
-        for (const playerId of playerIds) {
-            const teamIds = teams?.[playerId];
-            if (!Array.isArray(teamIds) || teamIds.length === 0 || !teamIds.every(isValidPokemonId)) {
-                res.status(400).send({ error: `teams.${playerId} must be a non-empty array of pokemon ids between 0 and 150.` });
-                return;
-            }
-            if (new Set(teamIds.map(Number)).size !== teamIds.length) {
-                res.status(400).send({ error: `teams.${playerId} cannot have the same pokemon twice.` });
-                return;
-            }
-            const playerItems = items[playerId] ?? [];
-            if (!Array.isArray(playerItems) || !playerItems.every(isValidItem)) {
-                res.status(400).send({ error: `items.${playerId} must be an array of { name, quantity } for known items.` });
-                return;
-            }
-
-            const team = [];
-            for (const id of teamIds) {
-                const pokemon = await findPokemonById(id);
-                if (!pokemon) {
-                    res.status(404).send({ error: `Pokemon ${id} is not in your pokedex.` });
-                    return;
-                }
-                team.push(toBattlePokemon(pokemon));
-            }
-
-            players[playerId] = {
-                playerId,
-                team,
-                activePokemonId: team[0].id,
-                items: playerItems.map(({ name, quantity }) => ({ name, quantity })),
-                mustSwitch: false,
-            };
-        }
-
-        const now = new Date().toISOString();
-        const battle = {
-            id: randomUUID(),
-            status: 'active',
-            turn: 1,
-            players,
-            pendingActions: {},
-            winnerId: null,
-            endReason: null,
-            log: [],
-            createdAt: now,
-            updatedAt: now,
-        };
-        saveBattle(battle);
-        res.status(201).send(toBattleView(battle));
-    } catch (error) {
-        sendError(res, error, 'Error starting battle:');
+    if (vsComputer && playerIds[0] === COMPUTER_ID) {
+        res.status(400).send({ error: `'${COMPUTER_ID}' is reserved for the computer player.` });
+        return;
     }
+
+    const players = {};
+    for (const playerId of playerIds) {
+        const playerItems = items[playerId] ?? [];
+        if (!Array.isArray(playerItems) || !playerItems.every(isValidItem)) {
+            res.status(400).send({ error: `items.${playerId} must be an array of { name, quantity } for known items.` });
+            return;
+        }
+        players[playerId] = newHand(playerId, playerItems.map(({ name, quantity }) => ({ name, quantity })));
+    }
+    if (vsComputer) {
+        players[COMPUTER_ID] = { ...newHand(COMPUTER_ID, []), isComputer: true };
+    }
+
+    const now = new Date().toISOString();
+    const battle = {
+        id: randomUUID(),
+        status: 'waiting',
+        turn: 1,
+        players,
+        pendingActions: {},
+        winnerId: null,
+        endReason: null,
+        log: [],
+        createdAt: now,
+        updatedAt: now,
+    };
+    saveBattle(battle);
+    res.status(201).send(toBattleView(battle));
 }
 
-//get battle by id
+// POST /battle/:id/team body = { playerId, pokemonId }
+// Adds a pokemon from the pokedex to the player's team before the battle starts.
+export const addToTeam = (req, res) =>
+    withdrawBattle(req, res, 'Error adding to team:', async (battle, playerId) => {
+        const { pokemonId } = req.body;
+        const hand = battle.players[playerId];
+
+        if (!isValidPokemonId(pokemonId)) {
+            res.status(400).send({ error: 'pokemonId must be an integer between 0 and 150.' });
+            return;
+        }
+        if (findTeamPokemon(hand, Number(pokemonId))) {
+            res.status(400).send({ error: `Pokemon ${pokemonId} is already on your team.` });
+            return;
+        }
+        if (hand.team.length >= MAX_TEAM_SIZE) {
+            res.status(400).send({ error: `A team can have at most ${MAX_TEAM_SIZE} pokemon.` });
+            return;
+        }
+        const pokemon = await findPokemonById(pokemonId);
+        if (!pokemon) {
+            res.status(404).send({ error: `Pokemon ${pokemonId} is not in your pokedex.` });
+            return;
+        }
+
+        hand.team.push(toBattlePokemon(pokemon));
+        touch(battle);
+        res.status(201).send(toBattleView(battle, playerId));
+    }, ['waiting']);
+
+// DELETE /battle/:id/team/:pokemonId body = { playerId }
+export const removeFromTeam = (req, res) =>
+    withdrawBattle(req, res, 'Error removing from team:', (battle, playerId) => {
+        const hand = battle.players[playerId];
+        const index = hand.team.findIndex((p) => p.id === Number(req.params.pokemonId));
+        if (index === -1) {
+            res.status(404).send({ error: `Pokemon ${req.params.pokemonId} is not on your team.` });
+            return;
+        }
+
+        hand.team.splice(index, 1);
+        touch(battle);
+        res.status(200).send(toBattleView(battle, playerId));
+    }, ['waiting']);
+
+// POST /battle/:id/start body = { playerId }
+// Either player can start once every player has a team. The computer's team is picked here.
+export const startBattle = (req, res) =>
+    withdrawBattle(req, res, 'Error starting battle:', async (battle, playerId) => {
+        const hands = Object.values(battle.players);
+        const humans = hands.filter((hand) => !hand.isComputer);
+
+        const emptyTeam = humans.find((hand) => hand.team.length === 0);
+        if (emptyTeam) {
+            res.status(400).send({ error: `${emptyTeam.playerId} has no pokemon on their team.` });
+            return;
+        }
+
+        const computer = hands.find((hand) => hand.isComputer);
+        if (computer) {
+            // Same size as the player's team, without any species the player brought
+            const [human] = humans;
+            const taken = new Set(human.team.map((p) => p.id));
+            computer.team = await buildComputerTeam(human.team.length, taken);
+        }
+
+        for (const hand of hands) {
+            hand.activePokemonId = hand.team[0].id;
+        }
+        battle.status = 'active';
+        touch(battle);
+        res.status(200).send(toBattleView(battle, playerId));
+    }, ['waiting']);
+
+// GET /battle/:id?playerId=ash
+// Shows the battle as that player sees it. Without playerId, every bench is hidden.
 export const getBattleById = (req, res) => {
     const battle = getBattle(req.params.id);
     if (!battle) {
         res.status(404).send({ error: 'Battle not found.' });
         return;
     }
-    res.status(200).send(toBattleView(battle));
+    res.status(200).send(toBattleView(battle, req.query.playerId));
 }
 
-// POST /battle/:id/leave body = { playerId }. The other player wins right away.
+// POST /battle/:id/leave body = { playerId }
+// Before the battle starts this cancels it. After, the other player wins right away.
 export const leaveBattle = (req, res) =>
     withdrawBattle(req, res, 'Error leaving battle:', (battle, playerId) => {
-        const opponentId = getOpponentId(battle, playerId);
-        battle.log.push({ turn: battle.turn, playerId, action: 'forfeit', details: {} });
-        finishBattle(battle, opponentId, 'forfeit');
-        res.status(200).send(toBattleView(battle));
-    });
+        if (battle.status === 'waiting') {
+            finishBattle(battle, null, 'cancelled');
+        } else {
+            logEvent(battle, playerId, 'forfeit', {});
+            finishBattle(battle, getOpponentId(battle, playerId), 'forfeit');
+        }
+        res.status(200).send(toBattleView(battle, playerId));
+    }, ['waiting', 'active']);
 
 // POST /battle/:id/attack body = { playerId, moveId }
 // The attacker is the player's active pokemon, the defender is the opponent's.
@@ -203,7 +279,7 @@ export const replaceActivePokemon = (req, res) =>
             const event = switchActive(battle, playerId, pokemonId);
             hand.mustSwitch = false;
             touch(battle);
-            res.status(200).send({ events: [event], battle: toBattleView(battle) });
+            res.status(200).send({ events: [event], battle: toBattleView(battle, playerId) });
             return;
         }
         await submitAction(battle, playerId, { type: 'switch', pokemonId }, res);
@@ -213,7 +289,8 @@ export const replaceActivePokemon = (req, res) =>
 
 // Looks up the battle and player, rejects anything that can't act right now,
 // then runs `handle` with the battle locked so actions are applied one at a time.
-const withdrawBattle = async (req, res, logLabel, handle) => {
+// `statuses` lists the battle statuses the action is allowed in.
+const withdrawBattle = async (req, res, logLabel, handle, statuses = ['active']) => {
     req.body ??= {};
     const { playerId } = req.body;
 
@@ -232,8 +309,12 @@ const withdrawBattle = async (req, res, logLabel, handle) => {
                 res.status(403).send({ error: 'You are not in this battle.' });
                 return;
             }
-            if (battle.status === 'finished') {
-                res.status(409).send({ error: 'This battle is over.' });
+            if (battle.players[playerId].isComputer) {
+                res.status(403).send({ error: 'The computer player makes its own moves.' });
+                return;
+            }
+            if (!statuses.includes(battle.status)) {
+                res.status(409).send({ error: statusErrors[battle.status] });
                 return;
             }
             await handle(battle, playerId);
@@ -241,6 +322,12 @@ const withdrawBattle = async (req, res, logLabel, handle) => {
     } catch (error) {
         sendError(res, error, logLabel);
     }
+};
+
+const statusErrors = {
+    waiting: 'This battle has not started yet.',
+    active: 'This battle has already started.',
+    finished: 'This battle is over.',
 };
 
 // Saves the player's action for this turn. Once both players have acted, the turn
@@ -261,16 +348,20 @@ const submitAction = async (battle, playerId, action, res) => {
         return;
     }
 
-    if (!battle.pendingActions[opponentId]) {
+    // The computer picks as soon as the player does, so there's no waiting
+    const opponent = battle.players[opponentId];
+    const opponentAction = opponent.isComputer ? chooseComputerAction(opponent) : battle.pendingActions[opponentId];
+
+    if (!opponentAction) {
         battle.pendingActions[playerId] = action;
         touch(battle);
-        res.status(202).send({ status: 'waiting-for-opponent', battle: toBattleView(battle) });
+        res.status(202).send({ status: 'waiting-for-opponent', battle: toBattleView(battle, playerId) });
         return;
     }
 
     // Only saved once the turn resolves, so if PokeAPI fails the player can try again.
-    const events = await resolveTurn(battle, { ...battle.pendingActions, [playerId]: action });
-    res.status(200).send({ events, battle: toBattleView(battle) });
+    const events = await resolveTurn(battle, { [opponentId]: opponentAction, [playerId]: action });
+    res.status(200).send({ events, battle: toBattleView(battle, playerId) });
 };
 
 // Switches and items go first, then attacks in speed order.
@@ -292,6 +383,9 @@ const resolveTurn = async (battle, actions) => {
         const action = actions[playerId];
         if (action.type === 'switch') events.push(switchActive(battle, playerId, action.pokemonId));
         if (action.type === 'item') events.push(applyItem(battle, playerId, action));
+        if (action.type === 'pass') {
+            events.push(logEvent(battle, playerId, 'pass', { message: `${playerId} had nothing to do.` }));
+        }
     }
 
     const attackerIds = orderBySpeed(battle, playerIds.filter((id) => actions[id].type === 'attack'));
@@ -309,10 +403,46 @@ const resolveTurn = async (battle, actions) => {
         events.push(applyAttack(battle, playerId, moves[playerId]));
     }
 
+    // The computer replaces a fainted pokemon itself
+    for (const hand of Object.values(battle.players)) {
+        if (battle.status === 'active' && hand.isComputer && hand.mustSwitch) {
+            const replacement = pickRandom(hand.team.filter((p) => !p.fainted), 1)[0];
+            events.push(switchActive(battle, hand.playerId, replacement.id));
+            hand.mustSwitch = false;
+        }
+    }
+
     battle.pendingActions = {};
     if (battle.status === 'active') battle.turn += 1;
     touch(battle);
     return events;
+};
+
+// For now the computer always attacks with a random move its active pokemon knows.
+const chooseComputerAction = (hand) => {
+    const moveIds = getActivePokemon(hand).moves.map((m) => moveIdFromUrl(m.url)).filter(Boolean);
+    if (moveIds.length === 0) return { type: 'pass' };
+    return { type: 'attack', moveId: pickRandom(moveIds, 1)[0] };
+};
+
+// Fetches `size` random pokemon from PokeAPI, skipping ids in `taken`.
+const buildComputerTeam = async (size, taken) => {
+    const ids = pickRandom(COMPUTER_POKEMON_IDS.filter((id) => !taken.has(id)), size);
+    const team = await Promise.all(ids.map(fetchPokemonDataExternal));
+    if (team.some((pokemon) => !pokemon)) {
+        throw new HttpError(502, "Could not fetch the computer's team from the external Pokemon API.");
+    }
+    return team.map(toBattlePokemon);
+};
+
+// Picks `count` different items at random.
+const pickRandom = (items, count) => {
+    const pool = [...items];
+    for (let i = 0; i < count && i < pool.length; i++) {
+        const j = i + Math.floor(Math.random() * (pool.length - i));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, count);
 };
 
 const applyAttack = (battle, playerId, { move, damageRelations }) => {
@@ -386,10 +516,36 @@ const touch = (battle) => {
     battle.updatedAt = new Date().toISOString();
 };
 
-// Hides what the players picked this turn, so the opponent can't peek.
-const toBattleView = ({ pendingActions, ...battle }) => ({
+// What `viewerId` is allowed to see. Hides what the players picked this turn, and
+// other players' benches and items until the battle is over, so the opponent can't peek.
+const toBattleView = ({ pendingActions, ...battle }, viewerId) => ({
     ...battle,
+    players: Object.fromEntries(
+        Object.entries(battle.players).map(([playerId, hand]) => [
+            playerId,
+            toHandView(hand, playerId === viewerId || battle.status === 'finished'),
+        ]),
+    ),
     submitted: Object.keys(pendingActions),
+});
+
+// A hidden hand still shows the active pokemon and how many are left, like the games do.
+// Items are left out entirely rather than sent as [], which would look like "no items".
+const toHandView = ({ team, items, ...hand }, revealed) => ({
+    ...hand,
+    team: revealed ? team : team.filter((p) => p.id === hand.activePokemonId),
+    ...(revealed && { items }),
+    teamSize: team.length,
+    remaining: team.filter((p) => !p.fainted).length,
+});
+
+const newHand = (playerId, items) => ({
+    playerId,
+    isComputer: false,
+    team: [],
+    activePokemonId: null,
+    items,
+    mustSwitch: false,
 });
 
 // A copy, so changing the pokedex mid-battle can't change the battle.

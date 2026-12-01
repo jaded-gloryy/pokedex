@@ -28,7 +28,7 @@ const searchByName = async ( name ) => {
 }
 
 // function to fetch pokemon data from the pokeapi
-const fetchPokemonDataExternal = async (id) => {
+export const fetchPokemonDataExternal = async (id) => {
     try {
         const response = await fetch(`${pokeBaseUrl}${id}`);
 

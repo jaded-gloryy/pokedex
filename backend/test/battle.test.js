@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, call, mockPokeApi } from './helpers.js';
-import { clearBattles } from '../battleStore.js';
+import { clearBattles, getBattle as getStoredBattle } from '../battleStore.js';
 import {
     pokemonApi,
     emberApi,
@@ -21,6 +21,7 @@ const GHOST = 92;
 const WATER_TANK = 9;
 const WALL = 95; // defense higher than the attacker's attack
 const FAST = 20; // speed 90, knows swift: 80 damage to the attacker each hit
+const IVYSAUR = 2; // only used by the computer, so never in the pokedex
 const NOT_IN_POKEDEX = 25;
 
 // PokeAPI move ids
@@ -51,7 +52,12 @@ describe('/battle routes', () => {
                     { id: SWIFT, name: 'swift' },
                 ],
             }),
-            [`/api/v2/pokemon/${GRASS}`]: pokemonApi(GRASS, 'bulbasaur', 'grass'),
+            [`/api/v2/pokemon/${GRASS}`]: pokemonApi(GRASS, 'bulbasaur', 'grass', {
+                moves: [{ id: SWIFT, name: 'swift' }],
+            }),
+            [`/api/v2/pokemon/${IVYSAUR}`]: pokemonApi(IVYSAUR, 'ivysaur', 'grass', {
+                moves: [{ id: SWIFT, name: 'swift' }],
+            }),
             [`/api/v2/pokemon/${WATER}`]: pokemonApi(WATER, 'squirtle', 'water'),
             [`/api/v2/pokemon/${NORMAL}`]: pokemonApi(NORMAL, 'rattata', 'normal'),
             [`/api/v2/pokemon/${GHOST}`]: pokemonApi(GHOST, 'gastly', 'ghost'),
@@ -83,75 +89,96 @@ describe('/battle routes', () => {
     const hit = (t) => t.mock.method(Math, 'random', () => 0);
     const miss = (t) => t.mock.method(Math, 'random', () => 0.99);
 
-    const start = async (ashTeam, garyTeam, items = {}) => {
-        const res = await call(server.baseUrl, 'POST', '/battle', {
-            playerIds: [ASH, GARY],
-            teams: { [ASH]: ashTeam, [GARY]: garyTeam },
-            items,
-        });
-        assert.equal(res.status, 201, `setup: could not start battle: ${JSON.stringify(res.body)}`);
+    const create = async (body) => {
+        const res = await call(server.baseUrl, 'POST', '/battle', body);
+        assert.equal(res.status, 201, `setup: could not create battle: ${JSON.stringify(res.body)}`);
         return res.body.id;
+    };
+
+    const addToTeam = (battleId, playerId, pokemonId) => act(battleId, 'team', { playerId, pokemonId });
+
+    const fillTeam = async (battleId, playerId, team) => {
+        for (const pokemonId of team) {
+            const res = await addToTeam(battleId, playerId, pokemonId);
+            assert.equal(res.status, 201, `setup: could not add ${pokemonId}: ${JSON.stringify(res.body)}`);
+        }
+    };
+
+    // Creates, fills and starts a battle between ash and gary.
+    const start = async (ashTeam, garyTeam, items = {}) => {
+        const battleId = await create({ playerIds: [ASH, GARY], items });
+        await fillTeam(battleId, ASH, ashTeam);
+        await fillTeam(battleId, GARY, garyTeam);
+        const res = await act(battleId, 'start', { playerId: ASH });
+        assert.equal(res.status, 200, `setup: could not start battle: ${JSON.stringify(res.body)}`);
+        return battleId;
     };
 
     const act = (battleId, route, body) => call(server.baseUrl, 'POST', `/battle/${battleId}/${route}`, body);
     const attack = (battleId, playerId, moveId) => act(battleId, 'attack', { playerId, moveId });
     const replace = (battleId, playerId, pokemonId) => act(battleId, 'replace-active', { playerId, pokemonId });
     const potion = (battleId, playerId) => act(battleId, 'use-item', { playerId, itemName: 'potion' });
-    const getBattle = async (battleId) => (await call(server.baseUrl, 'GET', `/battle/${battleId}`)).body;
+    const getBattle = async (battleId, viewerId) => {
+        const query = viewerId ? `?playerId=${viewerId}` : '';
+        return (await call(server.baseUrl, 'GET', `/battle/${battleId}${query}`)).body;
+    };
+    const teamIds = (battle, playerId) => battle.players[playerId].team.map((p) => p.id);
     const pokemonIn = (battle, playerId, id) => battle.players[playerId].team.find((p) => p.id === id);
 
     describe('POST /battle', () => {
-        it('starts a battle with every pokemon at full hp', async () => {
+        it('creates a waiting battle with empty teams', async () => {
             const res = await call(server.baseUrl, 'POST', '/battle', {
                 playerIds: [ASH, GARY],
-                teams: { [ASH]: [ATTACKER, GRASS], [GARY]: [String(FAST)] },
                 items: { [GARY]: [{ name: 'potion', quantity: 2 }] },
             });
             assert.equal(res.status, 201);
             assert.equal(typeof res.body.id, 'string');
-            assert.equal(res.body.status, 'active');
+            assert.equal(res.body.status, 'waiting');
             assert.equal(res.body.turn, 1);
             assert.equal(res.body.winnerId, null);
             assert.deepEqual(res.body.submitted, []);
             assert.deepEqual(res.body.log, []);
-
-            const ash = res.body.players[ASH];
-            assert.equal(ash.activePokemonId, ATTACKER);
-            assert.deepEqual(ash.team.map((p) => [p.id, p.currentHp, p.fainted]), [
-                [ATTACKER, 100, false],
-                [GRASS, 100, false],
-            ]);
-            assert.deepEqual(ash.items, []);
-            assert.deepEqual(res.body.players[GARY].items, [{ name: 'potion', quantity: 2 }]);
-        });
-
-        it('returns 404 when a pokemon is not in the pokedex', async () => {
-            const res = await call(server.baseUrl, 'POST', '/battle', {
-                playerIds: [ASH, GARY],
-                teams: { [ASH]: [ATTACKER], [GARY]: [NOT_IN_POKEDEX] },
+            // The response has no viewer, so items are hidden until a player looks
+            assert.deepEqual(res.body.players[ASH], {
+                playerId: ASH,
+                isComputer: false,
+                team: [],
+                activePokemonId: null,
+                mustSwitch: false,
+                teamSize: 0,
+                remaining: 0,
             });
-            assert.equal(res.status, 404);
+            assert.deepEqual((await getBattle(res.body.id, ASH)).players[ASH].items, []);
+            assert.deepEqual((await getBattle(res.body.id, GARY)).players[GARY].items, [{ name: 'potion', quantity: 2 }]);
         });
 
         for (const [label, body] of [
             ['an empty body', {}],
-            ['one player', { playerIds: [ASH], teams: { [ASH]: [ATTACKER] } }],
-            ['the same player twice', { playerIds: [ASH, ASH], teams: { [ASH]: [ATTACKER] } }],
-            ['a missing team', { playerIds: [ASH, GARY], teams: { [ASH]: [ATTACKER] } }],
-            ['an empty team', { playerIds: [ASH, GARY], teams: { [ASH]: [ATTACKER], [GARY]: [] } }],
-            ['an invalid pokemon id', { playerIds: [ASH, GARY], teams: { [ASH]: [ATTACKER], [GARY]: [151] } }],
-            ['a duplicate pokemon', { playerIds: [ASH, GARY], teams: { [ASH]: [ATTACKER], [GARY]: [GRASS, GRASS] } }],
-            ['an unknown item', {
-                playerIds: [ASH, GARY],
-                teams: { [ASH]: [ATTACKER], [GARY]: [GRASS] },
-                items: { [ASH]: [{ name: 'master-ball', quantity: 1 }] },
-            }],
+            ['one player without the computer', { playerIds: [ASH] }],
+            ['the same player twice', { playerIds: [ASH, ASH] }],
+            ['an unknown opponent', { playerIds: [ASH], opponent: 'robot' }],
+            ['two players against the computer', { playerIds: [ASH, GARY], opponent: 'computer' }],
+            ['a player named computer', { playerIds: ['computer'], opponent: 'computer' }],
+            ['an unknown item', { playerIds: [ASH, GARY], items: { [ASH]: [{ name: 'master-ball', quantity: 1 }] } }],
         ]) {
             it(`rejects ${label} with 400`, async () => {
                 const res = await call(server.baseUrl, 'POST', '/battle', body);
                 assert.equal(res.status, 400);
             });
         }
+    });
+
+    describe('POST /battle/:id/team', () => {
+        it('adds a pokemon from the pokedex at full hp', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            const res = await addToTeam(battleId, ASH, String(ATTACKER));
+            assert.equal(res.status, 201);
+            const [pokemon] = res.body.players[ASH].team;
+            assert.equal(pokemon.id, ATTACKER);
+            assert.equal(pokemon.currentHp, 100);
+            assert.equal(pokemon.fainted, false);
+            assert.deepEqual(res.body.players[GARY].team, []);
+        });
 
         it('lets both players bring the same species', async () => {
             const battleId = await start([ATTACKER], [ATTACKER]);
@@ -159,12 +186,160 @@ describe('/battle routes', () => {
             assert.equal(battle.players[ASH].activePokemonId, ATTACKER);
             assert.equal(battle.players[GARY].activePokemonId, ATTACKER);
         });
+
+        it('returns 404 when the pokemon is not in the pokedex', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            assert.equal((await addToTeam(battleId, ASH, NOT_IN_POKEDEX)).status, 404);
+        });
+
+        it('rejects an invalid id or a pokemon already on the team with 400', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            await fillTeam(battleId, ASH, [ATTACKER]);
+            assert.equal((await addToTeam(battleId, ASH, 151)).status, 400);
+            assert.equal((await addToTeam(battleId, ASH, 'abc')).status, 400);
+            assert.equal((await addToTeam(battleId, ASH, ATTACKER)).status, 400);
+        });
+
+        it('allows at most 6 pokemon', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            await fillTeam(battleId, ASH, [ATTACKER, GRASS, WATER, NORMAL, GHOST, WALL]);
+            const res = await addToTeam(battleId, ASH, FAST);
+            assert.equal(res.status, 400);
+            assert.match(res.body.error, /at most 6/);
+        });
+
+        it('rejects changes once the battle has started with 409', async () => {
+            const battleId = await start([ATTACKER], [GRASS]);
+            assert.equal((await addToTeam(battleId, ASH, WATER)).status, 409);
+        });
+
+        it('rejects a player who is not in the battle with 403', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            assert.equal((await addToTeam(battleId, 'brock', ATTACKER)).status, 403);
+        });
+    });
+
+    describe('DELETE /battle/:id/team/:pokemonId', () => {
+        it('takes a pokemon off the team', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            await fillTeam(battleId, ASH, [ATTACKER, GRASS]);
+            const res = await call(server.baseUrl, 'DELETE', `/battle/${battleId}/team/${ATTACKER}`, { playerId: ASH });
+            assert.equal(res.status, 200);
+            assert.deepEqual(res.body.players[ASH].team.map((p) => p.id), [GRASS]);
+        });
+
+        it('returns 404 when the pokemon is not on the team', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            const res = await call(server.baseUrl, 'DELETE', `/battle/${battleId}/team/${ATTACKER}`, { playerId: ASH });
+            assert.equal(res.status, 404);
+        });
+    });
+
+    describe('POST /battle/:id/start', () => {
+        it('makes the first pokemon on each team active', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            await fillTeam(battleId, ASH, [ATTACKER, GRASS]);
+            await fillTeam(battleId, GARY, [WATER]);
+            const res = await act(battleId, 'start', { playerId: GARY });
+            assert.equal(res.status, 200);
+            assert.equal(res.body.status, 'active');
+            assert.equal(res.body.players[ASH].activePokemonId, ATTACKER);
+            assert.equal(res.body.players[GARY].activePokemonId, WATER);
+
+            assert.equal((await act(battleId, 'start', { playerId: ASH })).status, 409);
+        });
+
+        it('rejects starting while a team is empty with 400', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            await fillTeam(battleId, ASH, [ATTACKER]);
+            const res = await act(battleId, 'start', { playerId: ASH });
+            assert.equal(res.status, 400);
+            assert.match(res.body.error, /gary has no pokemon/);
+        });
+
+        it('rejects battle actions before the battle starts with 409', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            await fillTeam(battleId, ASH, [ATTACKER]);
+            assert.equal((await attack(battleId, ASH, EMBER)).status, 409);
+        });
     });
 
     describe('GET /battle/:id', () => {
         it('returns 404 for an unknown battle', async () => {
             const res = await call(server.baseUrl, 'GET', '/battle/not-a-battle');
             assert.equal(res.status, 404);
+        });
+
+        it("shows the viewer's whole team but only the opponent's active pokemon", async (t) => {
+            hit(t);
+            const battleId = await start([ATTACKER, GRASS], [FAST, WATER]);
+            await attack(battleId, ASH, SWIFT);
+            await attack(battleId, GARY, SWIFT);
+
+            const ashView = await getBattle(battleId, ASH);
+            assert.deepEqual(teamIds(ashView, ASH), [ATTACKER, GRASS]);
+            assert.deepEqual(teamIds(ashView, GARY), [FAST]);
+            assert.equal(ashView.players[GARY].teamSize, 2);
+            assert.equal(ashView.players[GARY].remaining, 2);
+            // the opponent's active pokemon still shows its hp
+            assert.equal(ashView.players[GARY].team[0].currentHp, 20);
+
+            const garyView = await getBattle(battleId, GARY);
+            assert.deepEqual(teamIds(garyView, GARY), [FAST, WATER]);
+            assert.deepEqual(teamIds(garyView, ASH), [ATTACKER]);
+        });
+
+        it("hides the opponent's items until the battle is over", async () => {
+            const battleId = await start([ATTACKER], [FAST], { [GARY]: [{ name: 'potion', quantity: 2 }] });
+
+            const ashView = await getBattle(battleId, ASH);
+            assert.equal('items' in ashView.players[GARY], false);
+            assert.deepEqual(ashView.players[ASH].items, []);
+            assert.deepEqual((await getBattle(battleId, GARY)).players[GARY].items, [{ name: 'potion', quantity: 2 }]);
+            assert.equal('items' in (await getBattle(battleId)).players[GARY], false);
+
+            await act(battleId, 'leave', { playerId: ASH });
+            assert.deepEqual((await getBattle(battleId, ASH)).players[GARY].items, [{ name: 'potion', quantity: 2 }]);
+        });
+
+        it('hides every bench from a spectator', async () => {
+            const battleId = await start([ATTACKER, GRASS], [FAST, WATER]);
+            for (const viewer of [undefined, 'brock']) {
+                const view = await getBattle(battleId, viewer);
+                assert.deepEqual(teamIds(view, ASH), [ATTACKER]);
+                assert.deepEqual(teamIds(view, GARY), [FAST]);
+            }
+        });
+
+        it("hides the opponent's whole team while teams are being picked", async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            await fillTeam(battleId, ASH, [ATTACKER]);
+            await fillTeam(battleId, GARY, [FAST, WATER]);
+
+            const ashView = await getBattle(battleId, ASH);
+            assert.deepEqual(teamIds(ashView, ASH), [ATTACKER]);
+            assert.deepEqual(teamIds(ashView, GARY), []);
+            assert.equal(ashView.players[GARY].teamSize, 2);
+        });
+
+        it('shows every team once the battle is over', async () => {
+            const battleId = await start([ATTACKER, GRASS], [FAST, WATER]);
+            await act(battleId, 'leave', { playerId: GARY });
+            const view = await getBattle(battleId);
+            assert.deepEqual(teamIds(view, ASH), [ATTACKER, GRASS]);
+            assert.deepEqual(teamIds(view, GARY), [FAST, WATER]);
+        });
+
+        it('counts fainted pokemon out of remaining', async (t) => {
+            hit(t);
+            const battleId = await start([ATTACKER, GRASS], [FAST]);
+            for (let turn = 0; turn < 2; turn++) {
+                await attack(battleId, ASH, SWIFT);
+                await attack(battleId, GARY, SWIFT);
+            }
+            const garyView = await getBattle(battleId, GARY);
+            assert.equal(garyView.players[ASH].teamSize, 2);
+            assert.equal(garyView.players[ASH].remaining, 1);
         });
 
         it('shows who has acted but not what they picked', async () => {
@@ -264,7 +439,8 @@ describe('/battle routes', () => {
             const swapBack = await potion(battleId, GARY);
             assert.equal(swapBack.status, 200);
 
-            const battle = swapBack.body.battle;
+            // Gary can't see ash's bench, so look from ash's side
+            const battle = await getBattle(battleId, ASH);
             assert.equal(battle.players[ASH].activePokemonId, ATTACKER);
             assert.equal(pokemonIn(battle, ASH, ATTACKER).currentHp, 20);
             assert.equal(pokemonIn(battle, ASH, GRASS).currentHp, 20);
@@ -347,6 +523,15 @@ describe('/battle routes', () => {
     });
 
     describe('POST /battle/:id/leave', () => {
+        it('cancels a battle that has not started, with no winner', async () => {
+            const battleId = await create({ playerIds: [ASH, GARY] });
+            const res = await act(battleId, 'leave', { playerId: ASH });
+            assert.equal(res.status, 200);
+            assert.equal(res.body.status, 'finished');
+            assert.equal(res.body.winnerId, null);
+            assert.equal(res.body.endReason, 'cancelled');
+        });
+
         it('ends the battle with the other player as the winner', async () => {
             const battleId = await start([ATTACKER], [GRASS]);
             const res = await act(battleId, 'leave', { playerId: ASH });
@@ -357,6 +542,63 @@ describe('/battle routes', () => {
 
             assert.equal((await getBattle(battleId)).status, 'finished');
             assert.equal((await act(battleId, 'leave', { playerId: GARY })).status, 409);
+        });
+    });
+
+    // With Math.random pinned to 0 the computer picks the lowest free ids
+    // (bulbasaur, then ivysaur) and always uses swift.
+    describe('against the computer', () => {
+        const startVsComputer = async (team) => {
+            const battleId = await create({ playerIds: [ASH], opponent: 'computer' });
+            await fillTeam(battleId, ASH, team);
+            return { battleId, res: await act(battleId, 'start', { playerId: ASH }) };
+        };
+
+        it('picks a same-size team without the player\'s species', async (t) => {
+            hit(t);
+            const { battleId, res } = await startVsComputer([ATTACKER, WATER]);
+            assert.equal(res.status, 200);
+            assert.equal(res.body.players.computer.isComputer, true);
+            assert.equal(res.body.players.computer.activePokemonId, GRASS);
+            // Its bench is hidden from the player, so check the stored battle
+            const computer = getStoredBattle(battleId).players.computer;
+            assert.deepEqual(computer.team.map((p) => [p.id, p.currentHp]), [[GRASS, 100], [IVYSAUR, 100]]);
+        });
+
+        it('acts as soon as the player does', async (t) => {
+            hit(t);
+            const { battleId } = await startVsComputer([ATTACKER]);
+            const res = await attack(battleId, ASH, SWIFT);
+            assert.equal(res.status, 200);
+            assert.deepEqual(res.body.events.map((e) => e.playerId).sort(), ['ash', 'computer']);
+            assert.equal(res.body.events.find((e) => e.playerId === 'computer').details.move.name, 'swift');
+            assert.equal(res.body.battle.turn, 2);
+        });
+
+        it('replaces its own fainted pokemon', async (t) => {
+            hit(t);
+            const { battleId } = await startVsComputer([ATTACKER, WATER]);
+            const res = await attack(battleId, ASH, EMBER); // 200 damage to bulbasaur
+
+            const last = res.body.events.at(-1);
+            assert.equal(last.playerId, 'computer');
+            assert.equal(last.action, 'switch');
+            assert.equal(res.body.battle.players.computer.activePokemonId, IVYSAUR);
+            assert.equal(res.body.battle.players.computer.mustSwitch, false);
+            assert.equal(res.body.battle.status, 'active');
+        });
+
+        it('does not let anyone act as the computer', async (t) => {
+            hit(t);
+            const { battleId } = await startVsComputer([ATTACKER]);
+            assert.equal((await attack(battleId, 'computer', SWIFT)).status, 403);
+        });
+
+        it('returns 502 and stays waiting when its team cannot be fetched', async (t) => {
+            miss(t); // picks an id that PokeAPI isn't mocked for
+            const { battleId, res } = await startVsComputer([ATTACKER]);
+            assert.equal(res.status, 502);
+            assert.equal((await getBattle(battleId)).status, 'waiting');
         });
     });
 
