@@ -1,4 +1,5 @@
 import { 
+    HttpError,
     isValidMoveId, 
     sendError
  } from './validation.js';
@@ -67,15 +68,7 @@ const damageSummary = {
 // const damage_relations < will be an object with keys: double_damage_from, double_damage_to, half_damage_from, half_damage_to, no_damage_from, no_damage_to. Each key will have an array of type objects with name and url properties.
 // for 'half_damage_to' and 'double_damage_to' keys, search for the type we're battling. if found, return the amt of damage dealt. else damage = 0.
 
-// Error carrying the HTTP status the route should respond with.
-class HttpError extends Error {
-    constructor(status, message) {
-        super(message);
-        this.status = status;
-    }
-}
-
-const fetchJson = async (url, notFoundMessage) => {
+export const fetchJson = async (url, notFoundMessage) => {
     const response = await fetch(url);
     if (!response.ok) {
         throw response.status === 404
@@ -86,7 +79,7 @@ const fetchJson = async (url, notFoundMessage) => {
 };
 
 // PokeAPI serves a move at the same URL by id or by name, e.g. /move/52 or /move/ember
-const getMove = async (idOrName) => {
+export const getMove = async (idOrName) => {
     console.log('fetching move from pokeapi: ', `${moveBaseUrl}${encodeURIComponent(idOrName)}`)
     const data = await fetchJson(`${moveBaseUrl}${encodeURIComponent(idOrName)}`, 'Move not found in the external API.');
     return {
@@ -135,7 +128,7 @@ export const fetchMoveFromPokeAPIByName = async (req, res) => {
 
 
 // The move hits based on its accuracy. Moves with null accuracy never miss.
-const rollAccuracy = (move) => {
+export const rollAccuracy = (move) => {
     if (move.accuracy == null) {
         return { needed: null, roll: null, hit: true };
     }
@@ -144,7 +137,7 @@ const rollAccuracy = (move) => {
 };
 
 // How the move's type matches up against the defender's first type.
-const getEffectiveness = (defendingPokemon, damageRelations) => {
+export const getEffectiveness = (defendingPokemon, damageRelations) => {
     const against = defendingPokemon.types[0].name;
     const hitsType = (key) => (damageRelations[key] ?? []).some((type) => type.name === against);
 

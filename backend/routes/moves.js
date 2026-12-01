@@ -1,6 +1,5 @@
 import express from 'express';
 import { 
-    attackPokemon,
     fetchMoveFromPokeAPI,
     fetchMoveFromPokeAPIByName
  } from '../controllers/moveController.js';
