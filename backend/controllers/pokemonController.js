@@ -136,6 +136,34 @@ export const addPokemonToPokedex = async (req, res) => {
     res.status(201).send(pokemonData);
 };
 
+// Ids a random encounter can pick from. Matches the range isValidPokemonId accepts.
+const encounterIds = Array.from({ length: 150 }, (_, i) => i + 1);
+
+// POST /pokemon/encounter
+// Meets a random pokemon that isn't in the pokedex yet and adds it.
+export const encounterPokemon = async (req, res) => {
+    const caught = new Set((await getAllPokemon()).map((p) => Number(p.id)));
+    const unseen = encounterIds.filter((id) => !caught.has(id));
+    if (unseen.length === 0) {
+        res.status(409).send({ error: 'You have caught every Pokemon already.' });
+        return;
+    }
+
+    const id = unseen[Math.floor(Math.random() * unseen.length)];
+    const pokemonData = await fetchPokemonDataExternal(id);
+    if (!pokemonData) {
+        res.status(502).send({ error: 'Could not fetch a Pokemon from the external API. Try again.' });
+        return;
+    }
+
+    // Another request may have caught the same one while we fetched
+    if (!(await addPokemon(pokemonData))) {
+        res.status(409).send({ error: `${pokemonData.name} was just added to your pokedex. Try again.` });
+        return;
+    }
+    res.status(201).send(pokemonData);
+};
+
 export const removePokemonFromPokedex = async (req, res) => {
     const id = req.params.id;
 
