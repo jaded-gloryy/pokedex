@@ -117,7 +117,7 @@ export const createBattle = (req, res) => {
 // POST /battle/:id/team body = { playerId, pokemonId }
 // Adds a pokemon from the pokedex to the player's team before the battle starts.
 export const addToTeam = (req, res) =>
-    withdrawBattle(req, res, 'Error adding to team:', async (battle, playerId) => {
+    withBattle(req, res, 'Error adding to team:', async (battle, playerId) => {
         const { pokemonId } = req.body;
         const hand = battle.players[playerId];
 
@@ -146,7 +146,7 @@ export const addToTeam = (req, res) =>
 
 // DELETE /battle/:id/team/:pokemonId body = { playerId }
 export const removeFromTeam = (req, res) =>
-    withdrawBattle(req, res, 'Error removing from team:', (battle, playerId) => {
+    withBattle(req, res, 'Error removing from team:', (battle, playerId) => {
         const hand = battle.players[playerId];
         const index = hand.team.findIndex((p) => p.id === Number(req.params.pokemonId));
         if (index === -1) {
@@ -162,7 +162,7 @@ export const removeFromTeam = (req, res) =>
 // POST /battle/:id/start body = { playerId }
 // Either player can start once every player has a team. The computer's team is picked here.
 export const startBattle = (req, res) =>
-    withdrawBattle(req, res, 'Error starting battle:', async (battle, playerId) => {
+    withBattle(req, res, 'Error starting battle:', async (battle, playerId) => {
         const hands = Object.values(battle.players);
         const humans = hands.filter((hand) => !hand.isComputer);
 
@@ -202,7 +202,7 @@ export const getBattleById = (req, res) => {
 // POST /battle/:id/leave body = { playerId }
 // Before the battle starts this cancels it. After, the other player wins right away.
 export const leaveBattle = (req, res) =>
-    withdrawBattle(req, res, 'Error leaving battle:', (battle, playerId) => {
+    withBattle(req, res, 'Error leaving battle:', (battle, playerId) => {
         if (battle.status === 'waiting') {
             finishBattle(battle, null, 'cancelled');
         } else {
@@ -215,7 +215,7 @@ export const leaveBattle = (req, res) =>
 // POST /battle/:id/attack body = { playerId, moveId }
 // The attacker is the player's active pokemon, the defender is the opponent's.
 export const attackPokemon = (req, res) =>
-    withdrawBattle(req, res, 'Error attacking Pokemon:', async (battle, playerId) => {
+    withBattle(req, res, 'Error attacking Pokemon:', async (battle, playerId) => {
         const { moveId } = req.body;
         if (!isValidMoveId(moveId)) {
             res.status(400).send({ error: 'moveId must be a positive whole number, e.g. 52 for ember.' });
@@ -232,7 +232,7 @@ export const attackPokemon = (req, res) =>
 // POST /battle/:id/use-item body = { playerId, itemName, pokemonId? }
 // pokemonId defaults to the active pokemon.
 export const useItem = (req, res) =>
-    withdrawBattle(req, res, 'Error using item:', async (battle, playerId) => {
+    withBattle(req, res, 'Error using item:', async (battle, playerId) => {
         const { itemName } = req.body;
         const hand = battle.players[playerId];
         const pokemonId = Number(req.body.pokemonId ?? hand.activePokemonId);
@@ -257,7 +257,7 @@ export const useItem = (req, res) =>
 // POST /battle/:id/replace-active body = { playerId, pokemonId }
 // Replacing a fainted pokemon happens right away; otherwise it's this turn's action.
 export const replaceActivePokemon = (req, res) =>
-    withdrawBattle(req, res, 'Error replacing active Pokemon:', async (battle, playerId) => {
+    withBattle(req, res, 'Error replacing active Pokemon:', async (battle, playerId) => {
         const hand = battle.players[playerId];
         const pokemonId = Number(req.body.pokemonId);
         const target = findTeamPokemon(hand, pokemonId);
@@ -290,7 +290,7 @@ export const replaceActivePokemon = (req, res) =>
 // Looks up the battle and player, rejects anything that can't act right now,
 // then runs `handle` with the battle locked so actions are applied one at a time.
 // `statuses` lists the battle statuses the action is allowed in.
-const withdrawBattle = async (req, res, logLabel, handle, statuses = ['active']) => {
+const withBattle = async (req, res, logLabel, handle, statuses = ['active']) => {
     req.body ??= {};
     const { playerId } = req.body;
 
