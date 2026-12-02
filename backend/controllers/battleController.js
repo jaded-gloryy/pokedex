@@ -727,7 +727,7 @@ const resolveAttack = (attacker, defender, move, damageRelations) => {
             damageClass: move.damageClass,
             priority: move.priority,
         },
-        accuracyCheck: { needed: null, roll: null, hit: true },
+        accuracyCheck: { hitChance: null, roll: null, hit: true },
         effectiveness,
         typeMultiplier: multiplier,
         stab: hasStab(attacker, move),

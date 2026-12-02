@@ -695,7 +695,7 @@ describe('/battle routes', () => {
                 move: {
                     id: EMBER, name: 'ember', type: 'fire', power: 40, accuracy: 100, damageClass: 'physical', priority: 0,
                 },
-                accuracyCheck: { needed: 100, roll: 0, hit: true },
+                accuracyCheck: { hitChance: 100, roll: 0, hit: true },
                 effectiveness: 'double',
                 typeMultiplier: 2,
                 stab: true,
@@ -769,7 +769,7 @@ describe('/battle routes', () => {
             miss(t);
             const report = await attackReport(GRASS, FIRE_BLAST);
             assertResult(report, { damageDealt: 0, effectiveness: 'double', outcome: 'miss' });
-            assert.deepEqual(report.accuracyCheck, { needed: 85, roll: 99, hit: false });
+            assert.deepEqual(report.accuracyCheck, { hitChance: 85, roll: 99, hit: false });
             assert.equal(report.damageRoll, null);
             assert.equal(report.message, 'charmander used fire-blast, but it missed.');
         });
@@ -778,7 +778,7 @@ describe('/battle routes', () => {
             miss(t);
             const report = await attackReport(NORMAL, SWIFT);
             assertResult(report, { damageDealt: 94, effectiveness: 'normal', outcome: 'hit' });
-            assert.deepEqual(report.accuracyCheck, { needed: null, roll: null, hit: true });
+            assert.deepEqual(report.accuracyCheck, { hitChance: null, roll: null, hit: true });
             assert.equal(report.critical, true);
             assert.equal(report.damageRoll, 1);
             // charmander isn't normal type, so no STAB

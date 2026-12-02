@@ -32,7 +32,7 @@ const damageSummary = {
     attacker: Object,             // { id, name, types, currentHp }
     defender: Object,             // { id, name, types, currentHp }
     move: Object,                 // { id, name, type, power, accuracy, damageClass, priority }
-    accuracyCheck: Object,        // { needed, roll, hit } roll is null for moves that never miss
+    accuracyCheck: Object,        // { hitChance, roll, hit } hits when roll <= hitChance; both null for moves that never miss
     effectiveness: String,        // 'none' | 'quarter' | 'half' | 'normal' | 'double' | 'quadruple'
     typeMultiplier: Number,       // 0, 0.25, 0.5, 1, 2 or 4, across every defender type
     stab: Boolean,                // the move shares a type with the attacker, 1.5x
@@ -139,10 +139,10 @@ export const fetchMoveFromPokeAPIByName = async (req, res) => {
 // The move hits based on its accuracy. Moves with null accuracy never miss.
 export const rollAccuracy = (move) => {
     if (move.accuracy == null) {
-        return { needed: null, roll: null, hit: true };
+        return { hitChance: null, roll: null, hit: true };
     }
     const roll = Math.round(Math.random() * 100 * 100) / 100; // 0-100, two decimals
-    return { needed: move.accuracy, roll, hit: roll <= move.accuracy };
+    return { hitChance: move.accuracy, roll, hit: roll <= move.accuracy };
 };
 
 const effectivenessByMultiplier = {
