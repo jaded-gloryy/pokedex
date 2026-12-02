@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pokemonRouter from '../routes/pokemon.js';
 import movesRouter from '../routes/moves.js';
+import battleRouter from '../routes/battle.js';
 
 // Builds the same app as index.js, but listens on a random free port
 // so tests never collide with a dev server running on 3000.
@@ -36,6 +37,7 @@ const listen = () =>
         app.use(express.json());
         app.use('/pokemon', pokemonRouter);
         app.use('/moves', movesRouter);
+        app.use('/battle', battleRouter);
 
         const server = app.listen(0, () => {
             const { port } = server.address();

@@ -3,6 +3,7 @@ import {
     getPokemonById, 
     getPokemon,
     addPokemonToPokedex ,
+    encounterPokemon,
     removePokemonFromPokedex
     } from '../controllers/pokemonController.js';
 
@@ -13,6 +14,7 @@ const pokemonRouter = express.Router();
 pokemonRouter.get('/', getPokemon);
 pokemonRouter.get('/:id', getPokemonById);
 pokemonRouter.post('/', addPokemonToPokedex);
+pokemonRouter.post('/encounter', encounterPokemon);   // adds a random pokemon not in the pokedex yet
 pokemonRouter.delete('/:id', removePokemonFromPokedex)
 
 export default pokemonRouter;
