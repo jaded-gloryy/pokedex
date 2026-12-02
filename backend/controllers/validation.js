@@ -14,9 +14,9 @@ export const isValidName = ( name ) => {
     return  /^[A-Za-z]+$/.test(name)
 }
 
-// Move ids are positive whole numbers, e.g. 52 for ember. Accepts 52 or "52".
+// Move ids are positive whole numbers or names with hyphens, e.g. 52 for ember or razor-wind. Accepts 52 or "52".
 export const isValidMoveId = (id) =>
-    (typeof id === 'number' || typeof id === 'string') && /^[1-9]\d*$/.test(String(id));
+    (typeof id === 'number' || typeof id === 'string') && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(String(id));
 
 // Player ids are any non-empty string until there's a user system.
 export const isValidPlayerId = (id) => typeof id === 'string' && id.trim() !== '';
