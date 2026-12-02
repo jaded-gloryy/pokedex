@@ -31,6 +31,9 @@ describe('/moves routes', () => {
         pp: 35,
         target: 'selected-pokemon',
         type: { name: 'normal', url: 'https://pokeapi.co/api/v2/type/1/' },
+        damageClass: 'physical',
+        priority: 0,
+        meta: { ailment: null, ailmentChance: 0, critRate: 0, drain: 0, healing: 0 },
     };
 
     describe('GET /moves?name=', () => {

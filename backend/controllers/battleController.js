@@ -7,6 +7,22 @@ import {
     sendError
  } from './validation.js';
 import { fetchJson, getMove, rollAccuracy, getEffectiveness } from './moveController.js';
+import {
+    CRASH_MOVES,
+    ENDURE_MOVES,
+    PROTECT_MOVES,
+    RESIDUAL,
+    calculateDamage,
+    canBeStatused,
+    hasStab,
+    isStatusMove,
+    moveStatus,
+    rollChance,
+    rollCritical,
+    rollDamage,
+    statusMessages,
+    toBattleStats,
+} from './damage.js';
 import { fetchPokemonDataExternal } from './pokemonController.js';
 import { findPokemonById } from '../store.js';
 import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
@@ -18,8 +34,8 @@ import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 //     players: { [playerId]: hand },
 //     pendingActions: { [playerId]: action },   cleared once both players have acted
 //     winnerId: String | null,
-//     endReason: 'fainted' | 'forfeit' | 'cancelled' | null,
-//     log: [{ turn, playerId, action, details }],
+//     endReason: 'fainted' | 'forfeit' | 'cancelled' | null,   winnerId is null if both sides faint at once
+//     log: [{ turn, playerId, action, details }],   action is also 'residual' for end of turn status damage
 //     createdAt: String,
 //     updatedAt: String
 // }
@@ -34,8 +50,16 @@ import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 // }
 
 // battlePokemon = pokedex pokemon + {
-//     currentHp: Number,         starts at stats.hp and survives switching out
-//     fainted: Boolean
+//     battleStats: stats,        level 50 stats, used for damage, speed and hp
+//     maxHp: Number,             battleStats.hp
+//     currentHp: Number,         starts at maxHp and survives switching out
+//     fainted: Boolean,
+//     status: null | 'burn' | 'poison' | 'toxic',   lasts the whole battle
+//     toxicCounter: Number,      toxic damage is toxicCounter/16 of maxHp, going up each turn
+//     sturdyUsed: Boolean,       survives one knockout hit at 1 HP from full hp, once per battle
+//     protected: Boolean,        used protect this turn
+//     enduring: Boolean,         used endure this turn
+//     protectStreak: Number      protect/endure used this many turns in a row; each repeat is 1/3 as likely to work
 // }
 
 // action = { type: 'attack', moveId } | { type: 'switch', pokemonId } | { type: 'item', itemName, pokemonId }
@@ -364,7 +388,7 @@ const submitAction = async (battle, playerId, action, res) => {
     res.status(200).send({ events, battle: toBattleView(battle, playerId) });
 };
 
-// Switches and items go first, then attacks in speed order.
+// Switches and items go first, then attacks by priority and speed, then status damage.
 const resolveTurn = async (battle, actions) => {
     // Fetch every move before changing anything, so a PokeAPI error leaves the battle untouched.
     const moves = {};
@@ -388,10 +412,11 @@ const resolveTurn = async (battle, actions) => {
         }
     }
 
-    const attackerIds = orderBySpeed(battle, playerIds.filter((id) => actions[id].type === 'attack'));
+    const attackerIds = orderAttackers(battle, playerIds.filter((id) => actions[id].type === 'attack'), moves);
     for (const playerId of attackerIds) {
         if (battle.status === 'finished') break;
         const attacker = getActivePokemon(battle.players[playerId]);
+        const defender = getActivePokemon(battle.players[getOpponentId(battle, playerId)]);
         // The faster pokemon knocked this one out before it could move
         if (attacker.fainted) {
             events.push(logEvent(battle, playerId, 'attack', {
@@ -400,8 +425,19 @@ const resolveTurn = async (battle, actions) => {
             }));
             continue;
         }
+        // The faster pokemon fainted from its own recoil
+        if (defender.fainted) {
+            events.push(logEvent(battle, playerId, 'attack', {
+                skipped: true,
+                message: `${attacker.name}'s attack had no target.`,
+            }));
+            continue;
+        }
         events.push(applyAttack(battle, playerId, moves[playerId]));
     }
+
+    if (battle.status === 'active') applyResidualDamage(battle, events);
+    clearTurnFlags(battle, actions, moves);
 
     // The computer replaces a fainted pokemon itself
     for (const hand of Object.values(battle.players)) {
@@ -446,26 +482,64 @@ const pickRandom = (items, count) => {
 };
 
 const applyAttack = (battle, playerId, { move, damageRelations }) => {
-    const opponentId = getOpponentId(battle, playerId);
-    const opponent = battle.players[opponentId];
     const attacker = getActivePokemon(battle.players[playerId]);
-    const defender = getActivePokemon(opponent);
+    const defender = getActivePokemon(battle.players[getOpponentId(battle, playerId)]);
 
-    const report = buildAttackReport(attacker, defender, move, damageRelations);
-    defender.currentHp = Math.max(0, defender.currentHp - report.damageDealt);
-    report.defender.currentHp = defender.currentHp;
+    const report = resolveAttack(attacker, defender, move, damageRelations);
+    // If recoil knocks out the attacker on the hit that wins, the attacker still wins
+    settleFaints(battle, playerId);
+    return logEvent(battle, playerId, 'attack', report);
+};
 
-    if (defender.currentHp === 0) {
-        defender.fainted = true;
-        report.message += ` ${defender.name} fainted!`;
-        if (opponent.team.every((p) => p.fainted)) {
-            finishBattle(battle, playerId, 'fainted');
-        } else {
-            opponent.mustSwitch = true;
+// Burn and poison hurt each active pokemon at the end of the turn.
+const applyResidualDamage = (battle, events) => {
+    for (const hand of Object.values(battle.players)) {
+        const pokemon = getActivePokemon(hand);
+        if (!pokemon.status || pokemon.fainted) continue;
+
+        const damage = takeDamage(pokemon, RESIDUAL[pokemon.status](pokemon.maxHp, pokemon.toxicCounter));
+        if (pokemon.status === 'toxic') pokemon.toxicCounter += 1;
+
+        let message = `${pokemon.name} ${statusMessages[pokemon.status].residual} and took ${damage} damage.`;
+        if (pokemon.fainted) message += ` ${pokemon.name} fainted!`;
+        events.push(logEvent(battle, hand.playerId, 'residual', {
+            pokemonId: pokemon.id,
+            status: pokemon.status,
+            damage,
+            currentHp: pokemon.currentHp,
+            fainted: pokemon.fainted,
+            message,
+        }));
+    }
+    settleFaints(battle, null);
+};
+
+// Protect and endure only last one turn. The streak only keeps going for a pokemon
+// that used one of them again this turn.
+const clearTurnFlags = (battle, actions, moves) => {
+    for (const [playerId, hand] of Object.entries(battle.players)) {
+        const guarded = actions[playerId]?.type === 'attack' && isGuardMove(moves[playerId].move);
+        for (const pokemon of hand.team) {
+            pokemon.protected = false;
+            pokemon.enduring = false;
+            if (!guarded || pokemon.id !== hand.activePokemonId) pokemon.protectStreak = 0;
         }
     }
-    report.defenderFainted = defender.fainted;
-    return logEvent(battle, playerId, 'attack', report);
+};
+
+// Ends the battle once a side has no pokemon left, otherwise makes players replace fainted ones.
+// `favoredId` wins if both sides run out at once, or no one does when it's null.
+const settleFaints = (battle, favoredId) => {
+    const hands = Object.values(battle.players);
+    const wiped = hands.filter((hand) => hand.team.every((p) => p.fainted));
+    if (wiped.length === 0) {
+        for (const hand of hands) {
+            if (getActivePokemon(hand).fainted) hand.mustSwitch = true;
+        }
+        return;
+    }
+    const survivors = hands.filter((hand) => !wiped.includes(hand));
+    finishBattle(battle, survivors.length === 1 ? survivors[0].playerId : favoredId, 'fainted');
 };
 
 const applyItem = (battle, playerId, { itemName, pokemonId }) => {
@@ -474,7 +548,7 @@ const applyItem = (battle, playerId, { itemName, pokemonId }) => {
     const target = findTeamPokemon(hand, pokemonId);
 
     // Healing can't go past max hp
-    const healed = Math.min(itemHealing[itemName], target.stats.hp - target.currentHp);
+    const healed = Math.min(itemHealing[itemName], target.maxHp - target.currentHp);
     target.currentHp += healed;
     item.quantity -= 1;
 
@@ -549,11 +623,22 @@ const newHand = (playerId, items) => ({
 });
 
 // A copy, so changing the pokedex mid-battle can't change the battle.
-const toBattlePokemon = (pokemon) => ({
-    ...structuredClone(pokemon),
-    currentHp: pokemon.stats.hp,
-    fainted: false,
-});
+const toBattlePokemon = (pokemon) => {
+    const battleStats = toBattleStats(pokemon.stats);
+    return {
+        ...structuredClone(pokemon),
+        battleStats,
+        maxHp: battleStats.hp,
+        currentHp: battleStats.hp,
+        fainted: false,
+        status: null,
+        toxicCounter: 0,
+        sturdyUsed: false,
+        protected: false,
+        enduring: false,
+        protectStreak: 0,
+    };
+};
 
 const isValidItem = (item) =>
     typeof item?.name === 'string' &&
@@ -569,10 +654,14 @@ const findTeamPokemon = (hand, pokemonId) =>
 
 const getActivePokemon = (hand) => findTeamPokemon(hand, hand.activePokemonId);
 
-// Returns the attacking players' ids, fastest active pokemon first.
-const orderBySpeed = (battle, playerIds) => {
+// Returns the attacking players' ids. Higher priority moves go first (protect is +4,
+// quick attack +1), then the faster active pokemon.
+const orderAttackers = (battle, playerIds, moves) => {
     if (playerIds.length < 2) return playerIds;
     const [first, second] = playerIds;
+    const priorityGap = moves[first].move.priority - moves[second].move.priority;
+    if (priorityGap !== 0) return priorityGap > 0 ? [first, second] : [second, first];
+
     const firstPokemon = getActivePokemon(battle.players[first]);
     const secondPokemon = getActivePokemon(battle.players[second]);
     return attacksFirst(firstPokemon, secondPokemon) === firstPokemon ? [first, second] : [second, first];
@@ -593,89 +682,191 @@ const getType = async (typeUrl) => {
 const attacksFirst = (pokemon1, pokemon2) => {
     // Compare the speed stats of the two Pokémon and return the one with the higher speed.
     // A tie is a coin flip, so neither player always wins it.
-    if (pokemon1.stats.speed === pokemon2.stats.speed) {
+    if (pokemon1.battleStats.speed === pokemon2.battleStats.speed) {
         return Math.random() < 0.5 ? pokemon1 : pokemon2;
     }
-    return pokemon1.stats.speed > pokemon2.stats.speed ? pokemon1 : pokemon2;
+    return pokemon1.battleStats.speed > pokemon2.battleStats.speed ? pokemon1 : pokemon2;
 };
 
-const calculateRawDamage = (attack, defense, effectiveness) => {
-    switch (effectiveness) {
-        case 'none': return 0;
-        case 'half': return Math.floor(attack / 2) - defense;
-        case 'double': return Math.floor(attack * 2) - defense;
-        default: return attack - defense;
-    }
+const isGuardMove = (move) => PROTECT_MOVES.has(move.name) || ENDURE_MOVES.has(move.name);
+
+// Lowers hp, never below 0, and marks the pokemon fainted at 0. Returns the damage actually taken.
+const takeDamage = (pokemon, amount) => {
+    const taken = Math.min(amount, pokemon.currentHp);
+    pokemon.currentHp -= taken;
+    if (pokemon.currentHp === 0) pokemon.fainted = true;
+    return taken;
 };
 
 const effectivenessMessages = {
+    quadruple: " It's super effective!",
     double: " It's super effective!",
     half: " It's not very effective.",
+    quarter: " It's not very effective.",
     normal: '',
 };
 
-// Runs one attack and reports every step: accuracy roll, attack vs defense,
-// type effectiveness and the damage formula.
-const buildAttackReport = (attackingPokemon, defendingPokemon, move, damageRelations) => {
-    const { attack } = attackingPokemon.stats;
-    const { defense } = defendingPokemon.stats;
-
-    const accuracyCheck = rollAccuracy(move);
-    const attackBeatsDefense = attack > defense;
-    const { effectiveness, against } = getEffectiveness(defendingPokemon, damageRelations);
-
-    // Damage is only calculated when the move lands and gets past defense
-    const landed = accuracyCheck.hit && attackBeatsDefense;
-    const rawDamage = landed ? calculateRawDamage(attack, defense, effectiveness) : null;
-    // Damage can't heal the defender, so never go below 0.
-    const damageDealt = landed ? Math.max(0, rawDamage) : 0;
-
-    let outcome;
-    let message = `${attackingPokemon.name} used ${move.name}`;
-    if (!accuracyCheck.hit) {
-        outcome = 'miss';
-        message += ', but it missed.';
-    } else if (!attackBeatsDefense) {
-        outcome = 'blocked';
-        message += `, but ${defendingPokemon.name}'s defense was too high.`;
-    } else if (effectiveness === 'none') {
-        outcome = 'no-effect';
-        message += `. It has no effect on ${defendingPokemon.name}.`;
-    } else {
-        outcome = 'hit';
-        message += `.${effectivenessMessages[effectiveness]} ${defendingPokemon.name} took ${damageDealt} damage.`;
-    }
-
-    return {
-        damageDealt,
-        // Older clients read damageType: 'miss' whenever the attack didn't land
-        damageType: landed ? effectiveness : 'miss',
-        outcome,
-        doesDamage: damageDealt > 0,
-        message,
-        attacker: {
-            id: attackingPokemon.id,
-            name: attackingPokemon.name,
-            types: attackingPokemon.types.map((t) => t.name),
-            attack,
-        },
-        defender: {
-            id: defendingPokemon.id,
-            name: defendingPokemon.name,
-            types: defendingPokemon.types.map((t) => t.name),
-            defense,
-        },
+// Runs one attack, changes both pokemon, and reports every step. Checks happen in
+// this order: protect/endure moves, accuracy, the target's protect, status moves,
+// type immunity, then the hit with crit, endure, secondary status and recoil/drain.
+const resolveAttack = (attacker, defender, move, damageRelations) => {
+    const { multiplier, effectiveness } = getEffectiveness(defender, damageRelations);
+    const report = {
+        damageDealt: 0,
+        outcome: null,
+        doesDamage: false,
+        message: `${attacker.name} used ${move.name}`,
+        attacker: null,
+        defender: null,
         move: {
             id: move.id,
             name: move.name,
             type: move.type.name,
             power: move.power,
             accuracy: move.accuracy,
+            damageClass: move.damageClass,
+            priority: move.priority,
         },
-        accuracyCheck,
-        attackBeatsDefense,
+        accuracyCheck: { needed: null, roll: null, hit: true },
         effectiveness,
-        effectivenessAgainst: against,
-        rawDamage,
+        typeMultiplier: multiplier,
+        stab: hasStab(attacker, move),
+        critical: false,
+        damageRoll: null,
+        endured: false,
+        statusApplied: null,
+        recoil: 0,
+        drained: 0,
+        crashDamage: 0,
     };
+
+    // A missed, blocked or useless crash move hurts the attacker instead
+    const crash = () => {
+        if (!CRASH_MOVES.has(move.name)) return;
+        report.crashDamage = takeDamage(attacker, Math.max(1, Math.floor(attacker.maxHp / 2)));
+        report.message += ` ${attacker.name} kept going and crashed!`;
+        if (attacker.fainted) report.message += ` ${attacker.name} fainted!`;
+    };
+
+    const finish = (outcome) => {
+        report.outcome = outcome;
+        report.doesDamage = report.damageDealt > 0;
+        report.attacker = battlerSummary(attacker);
+        report.defender = battlerSummary(defender);
+        report.defenderFainted = defender.fainted;
+        return report;
+    };
+
+    if (isGuardMove(move)) {
+        if (attacker.protectStreak > 0 && Math.random() >= 1 / 3 ** attacker.protectStreak) {
+            attacker.protectStreak = 0;
+            report.message += ', but it failed.';
+            return finish('failed');
+        }
+        attacker.protectStreak += 1;
+        if (PROTECT_MOVES.has(move.name)) {
+            attacker.protected = true;
+            report.message += `. ${attacker.name} protected itself!`;
+            return finish('protect');
+        }
+        attacker.enduring = true;
+        report.message += `. ${attacker.name} braced itself!`;
+        return finish('endure');
+    }
+
+    report.accuracyCheck = rollAccuracy(move);
+    if (!report.accuracyCheck.hit) {
+        report.message += ', but it missed.';
+        crash();
+        return finish('miss');
+    }
+    if (defender.protected) {
+        report.message += `, but ${defender.name} protected itself.`;
+        crash();
+        return finish('protected');
+    }
+
+    if (isStatusMove(move)) {
+        const status = moveStatus(move);
+        if (!status || !canBeStatused(defender, status)) {
+            report.message += '. But nothing happened.';
+            return finish('failed');
+        }
+        applyStatus(defender, status);
+        report.statusApplied = status;
+        report.message += `. ${defender.name} ${statusMessages[status].applied}!`;
+        return finish('status');
+    }
+
+    if (multiplier === 0) {
+        report.message += `. It has no effect on ${defender.name}.`;
+        crash();
+        return finish('no-effect');
+    }
+
+    report.critical = rollCritical(move.meta?.critRate);
+    report.damageRoll = rollDamage();
+    const damage = calculateDamage({
+        attacker,
+        defender,
+        move,
+        multiplier,
+        critical: report.critical,
+        roll: report.damageRoll,
+    });
+
+    // Endure, or the first knockout hit taken at full hp, leaves the defender at 1 HP
+    let dealt = damage;
+    if (damage >= defender.currentHp) {
+        const sturdy = defender.currentHp === defender.maxHp && !defender.sturdyUsed;
+        if (defender.enduring || sturdy) {
+            if (!defender.enduring) defender.sturdyUsed = true;
+            dealt = defender.currentHp - 1;
+            report.endured = true;
+        }
+    }
+    report.damageDealt = takeDamage(defender, dealt);
+
+    report.message += `.${report.critical ? ' A critical hit!' : ''}${effectivenessMessages[effectiveness]}`;
+    report.message += ` ${defender.name} took ${report.damageDealt} damage.`;
+    if (report.endured) report.message += ` ${defender.name} endured the hit!`;
+    if (defender.fainted) report.message += ` ${defender.name} fainted!`;
+
+    // Some damaging moves have a chance to burn or poison, e.g. ember's 10%
+    const status = moveStatus(move);
+    if (!defender.fainted && status && move.meta.ailmentChance > 0 && canBeStatused(defender, status)
+        && rollChance(move.meta.ailmentChance)) {
+        applyStatus(defender, status);
+        report.statusApplied = status;
+        report.message += ` ${defender.name} ${statusMessages[status].applied}!`;
+    }
+
+    // Negative drain is recoil, a share of the damage dealt
+    const drain = move.meta?.drain ?? 0;
+    if (drain < 0 && report.damageDealt > 0) {
+        report.recoil = takeDamage(attacker, Math.max(1, Math.floor((report.damageDealt * -drain) / 100)));
+        report.message += ` ${attacker.name} is hit with recoil!`;
+        if (attacker.fainted) report.message += ` ${attacker.name} fainted!`;
+    } else if (drain > 0 && report.damageDealt > 0) {
+        const heal = Math.max(1, Math.floor((report.damageDealt * drain) / 100));
+        report.drained = Math.min(heal, attacker.maxHp - attacker.currentHp);
+        attacker.currentHp += report.drained;
+        if (report.drained > 0) report.message += ` ${defender.name} had its energy drained!`;
+    }
+
+    return finish('hit');
 };
+
+const applyStatus = (pokemon, status) => {
+    pokemon.status = status;
+    if (status === 'toxic') pokemon.toxicCounter = 1;
+};
+
+const battlerSummary = (pokemon) => ({
+    id: pokemon.id,
+    name: pokemon.name,
+    types: pokemon.types.map((t) => t.name),
+    currentHp: pokemon.currentHp,
+    maxHp: pokemon.maxHp,
+    status: pokemon.status,
+});

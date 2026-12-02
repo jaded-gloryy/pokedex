@@ -23,28 +23,27 @@ const typeData = {
   damage_relations: Object
 }
 
-// Full report of one attack, returned by POST /moves/attack
+// Full report of one attack, the `details` of a battle 'attack' event
 const damageSummary = {
-    damageDealt: Number,          // damage actually dealt, never below 0
-    damageType: String,           // 'miss' | 'none' | 'half' | 'double' | 'normal' (kept for older clients)
-    outcome: String,              // 'miss' | 'blocked' | 'no-effect' | 'hit'
+    damageDealt: Number,          // damage actually taken by the defender, never below 0
+    outcome: String,              // 'hit' | 'miss' | 'no-effect' | 'protected' | 'protect' | 'endure' | 'status' | 'failed'
     doesDamage: Boolean,          // true when damageDealt > 0
     message: String,              // e.g. "charmander used ember. It's super effective! bulbasaur took 55 damage."
-    attacker: Object,             // { id, name, types, attack }
-    defender: Object,             // { id, name, types, defense }
-    move: Object,                 // { id, name, type, power, accuracy }
+    attacker: Object,             // { id, name, types, currentHp }
+    defender: Object,             // { id, name, types, currentHp }
+    move: Object,                 // { id, name, type, power, accuracy, damageClass, priority }
     accuracyCheck: Object,        // { needed, roll, hit } roll is null for moves that never miss
-    attackBeatsDefense: Boolean,  // damage only gets through when attack > defense
-    effectiveness: String,        // 'none' | 'half' | 'double' | 'normal', against the defender's first type
-    effectivenessAgainst: String, // the defender type used for effectiveness
-    rawDamage: Number,            // formula result before clamping, null if the attack never landed
+    effectiveness: String,        // 'none' | 'quarter' | 'half' | 'normal' | 'double' | 'quadruple'
+    typeMultiplier: Number,       // 0, 0.25, 0.5, 1, 2 or 4, across every defender type
+    stab: Boolean,                // the move shares a type with the attacker, 1.5x
+    critical: Boolean,            // 1.5x
+    damageRoll: Number,           // random 0.85-1.00 factor, null when no damage was calculated
+    endured: Boolean,             // the defender was left at 1 HP instead of fainting
+    statusApplied: String,        // 'burn' | 'poison' | 'toxic' | null
+    recoil: Number,               // damage the attacker took from its own move
+    drained: Number,              // hp the attacker recovered from the damage dealt
+    crashDamage: Number,          // damage the attacker took for missing a crash move
 }
-
-// POST /moves/attack body = {
-//     attackingPokemonId: Number,   must be in the pokedex
-//     defendingPokemonId: Number,   must be in the pokedex
-//     moveId: Number                id of a move the attacker knows, e.g. 52 for ember
-// }
 
 // pokemonData = {
 //     id: Number,
@@ -89,7 +88,17 @@ export const getMove = async (idOrName) => {
         power: data.power,
         pp: data.pp,
         target: data.target?.name,
-        type: { name: data.type?.name, url: data.type?.url }
+        type: { name: data.type?.name, url: data.type?.url },
+        damageClass: data.damage_class?.name ?? null,
+        priority: data.priority ?? 0,
+        meta: {
+            // PokeAPI says 'none' for moves without one
+            ailment: [undefined, 'none'].includes(data.meta?.ailment?.name) ? null : data.meta.ailment.name,
+            ailmentChance: data.meta?.ailment_chance ?? 0,
+            critRate: data.meta?.crit_rate ?? 0,
+            drain: data.meta?.drain ?? 0,
+            healing: data.meta?.healing ?? 0,
+        },
     };
 };
 
@@ -136,15 +145,26 @@ export const rollAccuracy = (move) => {
     return { needed: move.accuracy, roll, hit: roll <= move.accuracy };
 };
 
-// How the move's type matches up against the defender's first type.
-export const getEffectiveness = (defendingPokemon, damageRelations) => {
-    const against = defendingPokemon.types[0].name;
-    const hitsType = (key) => (damageRelations[key] ?? []).some((type) => type.name === against);
+const effectivenessByMultiplier = {
+    0: 'none',
+    0.25: 'quarter',
+    0.5: 'half',
+    1: 'normal',
+    2: 'double',
+    4: 'quadruple',
+};
 
-    if (hitsType('no_damage_to')) return { effectiveness: 'none', against };
-    if (hitsType('half_damage_to')) return { effectiveness: 'half', against };
-    if (hitsType('double_damage_to')) return { effectiveness: 'double', against };
-    return { effectiveness: 'normal', against };
+// How the move's type matches up against every one of the defender's types.
+export const getEffectiveness = (defendingPokemon, damageRelations) => {
+    const hitsType = (key, type) => (damageRelations[key] ?? []).some((t) => t.name === type.name);
+
+    const multiplier = defendingPokemon.types.reduce((total, type) => {
+        if (hitsType('no_damage_to', type)) return 0;
+        if (hitsType('half_damage_to', type)) return total * 0.5;
+        if (hitsType('double_damage_to', type)) return total * 2;
+        return total;
+    }, 1);
+    return { multiplier, effectiveness: effectivenessByMultiplier[multiplier] };
 };
 
 
