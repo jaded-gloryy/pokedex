@@ -54,6 +54,7 @@ describe('/pokemon routes', () => {
                     { name: 'poison', url: 'https://pokeapi.co/api/v2/type/4/' },
                 ],
                 moves: [{ name: 'tackle', url: 'https://pokeapi.co/api/v2/move/33/' }],
+                learnedMoves: [{ name: 'tackle', url: 'https://pokeapi.co/api/v2/move/33/' }],
             });
         });
 

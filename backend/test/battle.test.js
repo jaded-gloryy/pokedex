@@ -26,7 +26,11 @@ import {
 
 // Every pokemon has 125 hp, 60 defense and 70 speed at level 50 unless noted.
 // The attacker has 140 attack. See pokemonApi in fixtures.js for the base stats.
-const ATTACKER = 4;
+// A pokemon only learns the first 4 moves PokeAPI lists, so the attacker comes in three
+// movesets with the same stats and type.
+const ATTACKER = 4; // ember, fire-blast, swift, flamethrower
+const STATUS_ATTACKER = 5; // ember, protect, will-o-wisp, toxic
+const PHYSICAL_ATTACKER = 6; // quick-attack, double-edge, giga-drain, high-jump-kick
 const GRASS = 1;
 const WATER = 7;
 const NORMAL = 19;
@@ -78,9 +82,13 @@ describe('/battle routes', () => {
             '/api/v2/type/2': fightingTypeApi,
             '/api/v2/type/4': poisonTypeApi,
             [`/api/v2/pokemon/${ATTACKER}`]: pokemonApi(ATTACKER, 'charmander', 'fire', {
-                attack: 120,
-                moves: [emberApi, fireBlastApi, swiftApi, flamethrowerApi, quickAttackApi, doubleEdgeApi,
-                    gigaDrainApi, highJumpKickApi, protectApi, willOWispApi, toxicApi].map(move),
+                moves: [emberApi, fireBlastApi, swiftApi, flamethrowerApi].map(move),
+            }),
+            [`/api/v2/pokemon/${STATUS_ATTACKER}`]: pokemonApi(STATUS_ATTACKER, 'charmeleon', 'fire', {
+                moves: [emberApi, protectApi, willOWispApi, toxicApi].map(move),
+            }),
+            [`/api/v2/pokemon/${PHYSICAL_ATTACKER}`]: pokemonApi(PHYSICAL_ATTACKER, 'charizard', 'fire', {
+                moves: [quickAttackApi, doubleEdgeApi, gigaDrainApi, highJumpKickApi].map(move),
             }),
             [`/api/v2/pokemon/${GRASS}`]: pokemonApi(GRASS, 'bulbasaur', 'grass', {
                 moves: [{ id: SWIFT, name: 'swift' }],
@@ -103,7 +111,7 @@ describe('/battle routes', () => {
         server = await startServer();
 
         // Battles only work with pokemon in the pokedex, so catch them first.
-        for (const id of [ATTACKER, GRASS, WATER, NORMAL, GHOST, WATER_TANK, WALL, FAST, BUG_GRASS, ROCK_WATER]) {
+        for (const id of [ATTACKER, STATUS_ATTACKER, PHYSICAL_ATTACKER, GRASS, WATER, NORMAL, GHOST, WATER_TANK, WALL, FAST, BUG_GRASS, ROCK_WATER]) {
             const res = await call(server.baseUrl, 'POST', '/pokemon', { id });
             assert.equal(res.status, 201, `setup: could not add pokemon ${id}`);
         }
@@ -428,7 +436,7 @@ describe('/battle routes', () => {
 
         it('lets a higher priority move go first even when slower', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER], [FAST]);
+            const battleId = await start([PHYSICAL_ATTACKER], [FAST]);
             await attack(battleId, ASH, QUICK_ATTACK);
             const res = await attack(battleId, GARY, SWIFT);
             assert.deepEqual(res.body.events.map((e) => e.playerId), [ASH, GARY]);
@@ -577,7 +585,7 @@ describe('/battle routes', () => {
         });
 
         it('heals nothing at full hp', async () => {
-            const battleId = await start([ATTACKER], [FAST], { [GARY]: [{ name: 'super-potion', quantity: 1 }] });
+            const battleId = await start([STATUS_ATTACKER], [FAST], { [GARY]: [{ name: 'super-potion', quantity: 1 }] });
             await attack(battleId, ASH, PROTECT);
             const res = await act(battleId, 'use-item', { playerId: GARY, itemName: 'super-potion' });
             assert.equal(res.body.events[0].details.healed, 0);
@@ -674,8 +682,8 @@ describe('/battle routes', () => {
 
     // Ash attacks while Gary drinks a potion at full hp, so only one attack happens.
     describe('attack reports', () => {
-        const attackReport = async (defenderId, moveId) => {
-            const battleId = await start([ATTACKER], [defenderId], { [GARY]: [{ name: 'potion', quantity: 1 }] });
+        const attackReport = async (defenderId, moveId, attackerId = ATTACKER) => {
+            const battleId = await start([attackerId], [defenderId], { [GARY]: [{ name: 'potion', quantity: 1 }] });
             await potion(battleId, GARY);
             const res = await attack(battleId, ASH, moveId);
             assert.equal(res.status, 200);
@@ -817,17 +825,17 @@ describe('/battle routes', () => {
 
         it('hurts the attacker with recoil', async (t) => {
             hit(t);
-            const report = await attackReport(NORMAL, DOUBLE_EDGE);
+            const report = await attackReport(NORMAL, DOUBLE_EDGE, PHYSICAL_ATTACKER);
             assertResult(report, { damageDealt: 106, effectiveness: 'normal', outcome: 'hit' });
             assert.equal(report.recoil, 34); // 33% of 106
             assert.equal(report.attacker.currentHp, 91);
-            assert.match(report.message, /charmander is hit with recoil!$/);
+            assert.match(report.message, /charizard is hit with recoil!$/);
         });
 
         it('heals the attacker with a draining move', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
-            setHp(battleId, ASH, ATTACKER, 25);
+            const battleId = await start([PHYSICAL_ATTACKER], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
+            setHp(battleId, ASH, PHYSICAL_ATTACKER, 25);
             await potion(battleId, GARY);
             const report = (await attack(battleId, ASH, GIGA_DRAIN)).body.events[1].details;
             assertResult(report, { damageDealt: 29, effectiveness: 'normal', outcome: 'hit' });
@@ -838,20 +846,20 @@ describe('/battle routes', () => {
 
         it('hurts the attacker when a crash move misses', async (t) => {
             miss(t);
-            const report = await attackReport(NORMAL, HIGH_JUMP_KICK);
+            const report = await attackReport(NORMAL, HIGH_JUMP_KICK, PHYSICAL_ATTACKER);
             assertResult(report, { damageDealt: 0, effectiveness: 'double', outcome: 'miss' });
             assert.equal(report.crashDamage, 62);
             assert.equal(report.attacker.currentHp, 63);
-            assert.equal(report.message, 'charmander used high-jump-kick, but it missed. charmander kept going and crashed!');
+            assert.equal(report.message, 'charizard used high-jump-kick, but it missed. charizard kept going and crashed!');
         });
 
         it('fails a status move on a pokemon that is immune or already has a status', async (t) => {
             hit(t);
-            const fire = await attackReport(ATTACKER, WILL_O_WISP);
+            const fire = await attackReport(ATTACKER, WILL_O_WISP, STATUS_ATTACKER);
             assert.equal(fire.outcome, 'failed');
-            assert.equal(fire.message, 'charmander used will-o-wisp. But nothing happened.');
+            assert.equal(fire.message, 'charmeleon used will-o-wisp. But nothing happened.');
 
-            const battleId = await start([ATTACKER], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 2 }] });
+            const battleId = await start([STATUS_ATTACKER], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 2 }] });
             await potion(battleId, GARY);
             const burned = (await attack(battleId, ASH, WILL_O_WISP)).body.events[1].details;
             assert.equal(burned.outcome, 'status');
@@ -885,7 +893,7 @@ describe('/battle routes', () => {
 
         it('lets protect go first even when slower', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER], [FAST]);
+            const battleId = await start([STATUS_ATTACKER], [FAST]);
             await attack(battleId, ASH, PROTECT);
             const res = await attack(battleId, GARY, SWIFT);
             assert.deepEqual(res.body.events.map((e) => e.details.outcome), ['protect', 'protected']);
@@ -907,13 +915,13 @@ describe('/battle routes', () => {
 
         it('halves the physical damage of a burned pokemon and burns it every turn', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER], [FAST]);
+            const battleId = await start([STATUS_ATTACKER], [FAST]);
             await attack(battleId, ASH, WILL_O_WISP);
             await attack(battleId, GARY, SWIFT); // raticate is faster, so its swift lands before the burn
 
             await attack(battleId, ASH, PROTECT);
             await attack(battleId, GARY, PROTECT);
-            setHp(battleId, ASH, ATTACKER, 125);
+            setHp(battleId, ASH, STATUS_ATTACKER, 125);
             await attack(battleId, ASH, EMBER);
             const res = await attack(battleId, GARY, SWIFT);
             const swift = res.body.events.find((e) => e.playerId === GARY).details;
@@ -926,7 +934,7 @@ describe('/battle routes', () => {
 
         it('makes toxic hurt more every turn', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER], [FAST]);
+            const battleId = await start([STATUS_ATTACKER], [FAST]);
             await attack(battleId, ASH, TOXIC);
             const first = await attack(battleId, GARY, SWIFT);
             await attack(battleId, ASH, PROTECT);
@@ -939,7 +947,7 @@ describe('/battle routes', () => {
 
         it('makes a player replace a pokemon that fainted from its status', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER], [FAST, WATER]);
+            const battleId = await start([STATUS_ATTACKER], [FAST, WATER]);
             setHp(battleId, GARY, FAST, 5);
             await attack(battleId, ASH, WILL_O_WISP);
             const res = await attack(battleId, GARY, SWIFT);
@@ -953,18 +961,18 @@ describe('/battle routes', () => {
 
         it('makes a player replace a pokemon that fainted from its own recoil', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER, GRASS], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
-            setHp(battleId, ASH, ATTACKER, 10);
+            const battleId = await start([PHYSICAL_ATTACKER, GRASS], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
+            setHp(battleId, ASH, PHYSICAL_ATTACKER, 10);
             await potion(battleId, GARY);
             const res = await attack(battleId, ASH, DOUBLE_EDGE);
-            assert.match(res.body.events[1].details.message, /charmander fainted!$/);
+            assert.match(res.body.events[1].details.message, /charizard fainted!$/);
             assert.equal(res.body.battle.players[ASH].mustSwitch, true);
         });
 
         it('lets the attacker win when recoil knocks it out on the winning hit', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
-            setHp(battleId, ASH, ATTACKER, 10);
+            const battleId = await start([PHYSICAL_ATTACKER], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
+            setHp(battleId, ASH, PHYSICAL_ATTACKER, 10);
             setHp(battleId, GARY, NORMAL, 30);
             await potion(battleId, GARY); // rattata back to 50
             const res = await attack(battleId, ASH, DOUBLE_EDGE);
@@ -977,7 +985,7 @@ describe('/battle routes', () => {
 
         it('has no winner when both last pokemon faint to status at once', async (t) => {
             hit(t);
-            const battleId = await start([ATTACKER], [FAST]);
+            const battleId = await start([STATUS_ATTACKER], [FAST]);
             const stored = getStoredBattle(battleId);
             for (const playerId of [ASH, GARY]) {
                 Object.assign(stored.players[playerId].team[0], { status: 'poison', currentHp: 3 });

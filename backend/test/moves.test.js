@@ -36,35 +36,15 @@ describe('/moves routes', () => {
         meta: { ailment: null, ailmentChance: 0, critRate: 0, drain: 0, healing: 0 },
     };
 
-    describe('GET /moves?name=', () => {
+    describe('GET /moves/:id', () => {
         it('returns move data fetched from PokeAPI', async () => {
-            const res = await call(server.baseUrl, 'GET', '/moves?name=tackle');
+            const res = await call(server.baseUrl, 'GET', '/moves/33');
             assert.equal(res.status, 200);
             assert.deepEqual(res.body, tackleResponse);
         });
 
-        it('matches names case-insensitively', async () => {
-            const res = await call(server.baseUrl, 'GET', '/moves?name=Tackle');
-            assert.equal(res.status, 200);
-            assert.equal(res.body.id, 33);
-        });
-
-        it('returns 404 for an unknown move', async () => {
-            const res = await call(server.baseUrl, 'GET', '/moves?name=not-a-move');
-            assert.equal(res.status, 404);
-        });
-
-        for (const query of ['', '?name=', '?name=a&name=b']) {
-            it(`rejects ${JSON.stringify(query || 'no query')} with 400`, async () => {
-                const res = await call(server.baseUrl, 'GET', `/moves${query}`);
-                assert.equal(res.status, 400);
-            });
-        }
-    });
-
-    describe('GET /moves/:id', () => {
-        it('returns move data fetched from PokeAPI', async () => {
-            const res = await call(server.baseUrl, 'GET', '/moves/33');
+        it('returns the same move by name', async () => {
+            const res = await call(server.baseUrl, 'GET', '/moves/tackle');
             assert.equal(res.status, 200);
             assert.deepEqual(res.body, tackleResponse);
         });
@@ -74,7 +54,12 @@ describe('/moves routes', () => {
             assert.equal(res.status, 404);
         });
 
-        for (const id of ['tackle', '0', '-1', '1.5']) {
+        it('returns 404 for an unknown move name', async () => {
+            const res = await call(server.baseUrl, 'GET', '/moves/not-a-move');
+            assert.equal(res.status, 404);
+        });
+
+        for (const id of ['0', '007', '-1', '1.5', 'Tackle', 'razor_wind']) {
             it(`rejects id ${JSON.stringify(id)} with 400`, async () => {
                 const res = await call(server.baseUrl, 'GET', `/moves/${id}`);
                 assert.equal(res.status, 400);
