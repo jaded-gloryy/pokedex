@@ -51,6 +51,9 @@ export const fetchPokemonDataExternal = async (id) => {
                 }),
                 moves: data.moves.map((m) => {
                     return { 'name': m.move.name, 'url': m.move.url }
+                }),
+                learnedMoves: data.moves.slice(0,4).map((m) => {
+                    return { 'name': m.move.name, 'url': m.move.url }
                 })
             }
             return pokemonData;

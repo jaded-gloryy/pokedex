@@ -240,17 +240,20 @@ export const leaveBattle = (req, res) =>
 // The attacker is the player's active pokemon, the defender is the opponent's.
 export const attackPokemon = (req, res) =>
     withBattle(req, res, 'Error attacking Pokemon:', async (battle, playerId) => {
+        console.log('attacking pokemon with move: ', req.body.moveId)
         const { moveId } = req.body;
         if (!isValidMoveId(moveId)) {
-            res.status(400).send({ error: 'moveId must be a positive whole number, e.g. 52 for ember.' });
+            res.status(400).send({ error: 'moveId must be a move id or name, e.g. 52 or ember.' });
             return;
         }
+        // Look the move up so an id or a name resolves to the same canonical name.
+        const move = await getMove(moveId);
         const active = getActivePokemon(battle.players[playerId]);
-        if (!active.moves.some((m) => moveIdFromUrl(m.url) === Number(moveId))) {
-            res.status(400).send({ error: `${active.name} does not know move ${moveId}.` });
+        if (!active.learnedMoves.some((m) => m.name === move.name)) {
+            res.status(400).send({ error: `${active.name} does not know ${move.name}.` });
             return;
         }
-        await submitAction(battle, playerId, { type: 'attack', moveId: Number(moveId) }, res);
+        await submitAction(battle, playerId, { type: 'attack', moveId: move.name }, res);
     });
 
 // POST /battle/:id/use-item body = { playerId, itemName, pokemonId? }
@@ -394,6 +397,7 @@ const resolveTurn = async (battle, actions) => {
     const moves = {};
     for (const [playerId, action] of Object.entries(actions)) {
         if (action.type === 'attack') {
+            console.log('fetching move for player: ', playerId, 'moveId: ', action.moveId)
             const move = await getMove(action.moveId);
             const moveType = await getType(move.type.url);
             moves[playerId] = { move, damageRelations: moveType.damage_relations };
@@ -456,7 +460,7 @@ const resolveTurn = async (battle, actions) => {
 
 // For now the computer always attacks with a random move its active pokemon knows.
 const chooseComputerAction = (hand) => {
-    const moveIds = getActivePokemon(hand).moves.map((m) => moveIdFromUrl(m.url)).filter(Boolean);
+    const moveIds = getActivePokemon(hand).learnedMoves.map((m) => m.name);
     if (moveIds.length === 0) return { type: 'pass' };
     return { type: 'attack', moveId: pickRandom(moveIds, 1)[0] };
 };
@@ -667,11 +671,11 @@ const orderAttackers = (battle, playerIds, moves) => {
     return attacksFirst(firstPokemon, secondPokemon) === firstPokemon ? [first, second] : [second, first];
 };
 
-// Saved moves look like { name, url: 'https://pokeapi.co/api/v2/move/52/' }
-const moveIdFromUrl = (url) => {
-    const match = /\/move\/(\d+)\/?$/.exec(url ?? '');
-    return match ? Number(match[1]) : null;
-};
+// // Saved moves look like { name, url: 'https://pokeapi.co/api/v2/move/52/' }
+// const moveIdFromUrl = (url) => {
+//     const match = /\/move\/(\d+)\/?$/.exec(url ?? '');
+//     return match ? Number(match[1]) : null;
+// };
 
 // typeUrl comes from a move's type, e.g. https://pokeapi.co/api/v2/type/10/
 const getType = async (typeUrl) => {

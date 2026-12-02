@@ -55,8 +55,27 @@ export const fetchJson = async (url, notFoundMessage) => {
     return response.json();
 };
 
+// Move data never changes, so each move is fetched once and kept under both its id and name.
+// Holds the pending promise too, so requests for the same move at the same time share one fetch.
+const moveCache = new Map();
+
 // PokeAPI serves a move at the same URL by id or by name, e.g. /move/52 or /move/ember
-export const getMove = async (idOrName) => {
+export const getMove = (idOrName) => {
+    const key = String(idOrName);
+    if (!moveCache.has(key)) {
+        const pending = fetchMove(key).then((move) => {
+            moveCache.set(String(move.id), pending);
+            moveCache.set(move.name, pending);
+            return move;
+        });
+        // Don't keep failures, so a 404 or a PokeAPI outage can be retried
+        pending.catch(() => moveCache.delete(key));
+        moveCache.set(key, pending);
+    }
+    return moveCache.get(key);
+};
+
+const fetchMove = async (idOrName) => {
     console.log('fetching move from pokeapi: ', `${moveBaseUrl}${encodeURIComponent(idOrName)}`)
     const data = await fetchJson(`${moveBaseUrl}${encodeURIComponent(idOrName)}`, 'Move not found in the external API.');
     return {
@@ -95,6 +114,9 @@ export const fetchMoveFromPokeAPI = async (req, res) => {
         sendError(res, error, 'Error fetching move data:');
     }
 }
+
+// learn new move
+
 
 // The move hits based on its accuracy. Moves with null accuracy never miss.
 export const rollAccuracy = (move) => {

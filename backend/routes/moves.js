@@ -1,7 +1,6 @@
 import express from 'express';
 import { 
-    fetchMoveFromPokeAPI,
-    fetchMoveFromPokeAPIByName
+    fetchMoveFromPokeAPI
  } from '../controllers/moveController.js';
 
 const movesRouter = express.Router();
