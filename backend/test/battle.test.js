@@ -16,6 +16,7 @@ import {
     endureApi,
     willOWispApi,
     toxicApi,
+    surfApi,
     fireTypeApi,
     normalTypeApi,
     grassTypeApi,
@@ -54,10 +55,11 @@ const TOXIC = 92;
 const SURF = 57; // the attacker does not know this one
 
 const move = (api) => ({ id: api.id, name: api.name });
+// PokeAPI serves the same move by id or by name
 const moveRoutes = Object.fromEntries(
     [emberApi, fireBlastApi, swiftApi, flamethrowerApi, quickAttackApi, doubleEdgeApi, gigaDrainApi,
-        highJumpKickApi, protectApi, endureApi, willOWispApi, toxicApi]
-        .map((api) => [`/api/v2/move/${api.id}`, api]),
+        highJumpKickApi, protectApi, endureApi, willOWispApi, toxicApi, surfApi]
+        .flatMap((api) => [[`/api/v2/move/${api.id}`, api], [`/api/v2/move/${api.name}`, api]]),
 );
 
 const ASH = 'ash';
@@ -517,10 +519,16 @@ describe('/battle routes', () => {
             const battleId = await start([ATTACKER], [GRASS]);
             const res = await attack(battleId, ASH, SURF);
             assert.equal(res.status, 400);
-            assert.match(res.body.error, /does not know move 57/);
+            assert.match(res.body.error, /does not know surf/);
         });
 
-        for (const [label, moveId] of [['a missing', undefined], ['a name as', 'ember'], ['a decimal', 52.5]]) {
+        it('accepts a move name as moveId', async () => {
+            const battleId = await start([ATTACKER], [GRASS]);
+            const res = await attack(battleId, ASH, 'ember');
+            assert.equal(res.status, 202); // waiting on the other player
+        });
+
+        for (const [label, moveId] of [['a missing', undefined], ['a decimal', 52.5]]) {
             it(`rejects ${label} moveId with 400`, async () => {
                 const battleId = await start([ATTACKER], [GRASS]);
                 assert.equal((await attack(battleId, ASH, moveId)).status, 400);
