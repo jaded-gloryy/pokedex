@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { API_BASE_URL } from "~/config";
 import { isValidPokemonId, isValidName } from "~/utils/validation";
 
 export function Welcome() {
@@ -8,7 +9,7 @@ export function Welcome() {
   const [userInput, setUserInput] = useState< string >("");
   const [pokemonNotFound, setPokemonNotFound] = useState(false);
   
-  const baseUrl = 'http://localhost:3000'
+  const apiBaseUrl = API_BASE_URL
   
   type Pokemon = {
     id: number;
@@ -31,7 +32,7 @@ export function Welcome() {
       const reqById = `pokemon/${id}`
       const reqUrl = name ? reqByName : reqById
       console.log(`fetching pokemon with url: ${reqUrl}`)
-      const response = await fetch(`${baseUrl}/${reqUrl}`);
+      const response = await fetch(`${apiBaseUrl}/${reqUrl}`);
       
       
       if (!response.ok) {
@@ -52,7 +53,7 @@ export function Welcome() {
   const encounterPokemon = async (id: number) => {
 
     try {
-      const response = await fetch(`${baseUrl}/pokemon`, {
+      const response = await fetch(`${apiBaseUrl}/pokemon`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ id })
