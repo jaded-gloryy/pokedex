@@ -62,3 +62,65 @@ describe('POST /pokemon/encounter', () => {
         assert.deepEqual((await call(server.baseUrl, 'GET', '/pokemon')).body, []);
     });
 });
+
+describe('GET /pokemon/wild', () => {
+    let api;
+    let server;
+
+    before(() => {
+        api = mockPokeApi({
+            '/api/v2/pokemon/1': bulbasaurApi,
+            '/api/v2/pokemon/4': charmanderApi,
+            '/api/v2/pokemon/150': null, // simulate PokeAPI 404
+        });
+    });
+
+    after(async () => {
+        await server?.close();
+        api.restore();
+    });
+
+    const findWild = async (seed) => {
+        await server?.close();
+        server = await startServer({ seed });
+        return call(server.baseUrl, 'GET', '/pokemon/wild');
+    };
+
+    it('returns a random pokemon without adding it to the pokedex', async (t) => {
+        t.mock.method(Math, 'random', () => 0); // first id
+        const res = await findWild({ pokemon: [] });
+        assert.equal(res.status, 200);
+        assert.equal(res.body.id, 1);
+        assert.equal(res.body.name, 'bulbasaur');
+        assert.ok(res.body.imageUrl);
+        assert.equal(res.body.learnedMoves, undefined);
+        assert.deepEqual((await server.readData()).pokemon, []);
+    });
+
+    it('only picks pokemon that are not in the pokedex yet', async () => {
+        const res = await findWild(pokedexWithout(4));
+        assert.equal(res.status, 200);
+        assert.equal(res.body.name, 'charmander');
+    });
+
+    it('can then be caught with POST /pokemon without fetching it again', async (t) => {
+        t.mock.method(Math, 'random', () => 0);
+        const wild = await findWild({ pokemon: [] });
+        const before = api.requested.length;
+        const res = await call(server.baseUrl, 'POST', '/pokemon', { id: wild.body.id });
+        assert.equal(res.status, 201);
+        assert.equal(api.requested.length, before);
+        assert.deepEqual((await server.readData()).pokemon.map((p) => p.id), [1]);
+    });
+
+    it('returns 409 when every pokemon has been caught', async () => {
+        const res = await findWild(pokedexWithout());
+        assert.equal(res.status, 409);
+    });
+
+    it('returns 502 when PokeAPI fails', async (t) => {
+        t.mock.method(Math, 'random', () => 0.999); // last id, 150
+        const res = await findWild({ pokemon: [] });
+        assert.equal(res.status, 502);
+    });
+});

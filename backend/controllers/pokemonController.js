@@ -159,7 +159,9 @@ const encounterIds = Array.from({ length: 150 }, (_, i) => i + 1);
 
 // POST /pokemon/encounter
 // Meets a random pokemon that isn't in the pokedex yet and adds it.
-export const encounterPokemon = async (req, res) => {
+// Picks a random species that isn't in the pokedex yet and fetches it (cached after the
+// first fetch). Sends the error and returns undefined if there's nothing to pick or PokeAPI fails.
+const findWildPokemon = async (res) => {
     const caught = new Set((await getAllPokemon()).map((p) => Number(p.id)));
     const unseen = encounterIds.filter((id) => !caught.has(id));
     if (unseen.length === 0) {
@@ -173,13 +175,33 @@ export const encounterPokemon = async (req, res) => {
         res.status(502).send({ error: 'Could not fetch a Pokemon from the external API. Try again.' });
         return;
     }
+    return pokemonData;
+};
+
+// GET /pokemon/wild
+// A random pokemon the player hasn't caught, without catching it. Catch it with POST /pokemon { id }.
+export const getWildPokemon = async (req, res) => {
+    try {
+        const pokemonData = await findWildPokemon(res);
+        if (!pokemonData) return;
+        const { learnedMoves, ...species } = pokemonData;
+        res.status(200).send(species);
+    } catch (error) {
+        console.error('Error finding a wild Pokemon:', error);
+        res.status(500).send({ error: 'Internal server error' });
+    }
+};
+
+export const encounterPokemon = async (req, res) => {
+    const pokemonData = await findWildPokemon(res);
+    if (!pokemonData) return;
 
     // Another request may have caught the same one while we fetched
     if (!(await addPokemon(pokemonData))) {
         res.status(409).send({ error: `${pokemonData.name} was just added to your pokedex. Try again.` });
         return;
     }
-    res.status(201).send(await findPokemonById(id));
+    res.status(201).send(await findPokemonById(pokemonData.id));
 };
 
 export const removePokemonFromPokedex = async (req, res) => {
