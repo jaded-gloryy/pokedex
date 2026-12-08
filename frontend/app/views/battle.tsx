@@ -81,13 +81,17 @@ export default function BattleView() {
     // The pokedex is only needed while picking a team.
     useEffect(() => {
         if (battle?.status !== "waiting" || pokedex) return;
-        run(async () => setPokedex(await api.getPokedex()));
-    }, [battle?.status, pokedex, run]);
+        run(async () => setPokedex(await api.getPokedex(playerId)));
+    }, [battle?.status, pokedex, run, playerId]);
 
     const newBattle = () =>
         run(async () => {
             if (!player) return;
-            const created = await api.createComputerBattle(player.id);
+            let created = await api.createComputerBattle(player.id);
+            // Start from the saved team; it can still be changed before the battle starts
+            for (const pokemon of await api.getTeam(player.id)) {
+                created = await api.addToTeam(created.id, player.id, pokemon.id);
+            }
             setBattle(created);
             setMessages([]);
             setPokedex(null);

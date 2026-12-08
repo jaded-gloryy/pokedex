@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { getPokedex } from "~/api";
+import { useNavigate } from "react-router";
+import { addTeamMember, getPokedex, getTeam, removeTeamMember } from "~/api";
+import PokedexSection from "~/components/home/pokedexSection";
+import TeamSection, { MAX_TEAM_SIZE } from "~/components/home/teamSection";
 import FramedPanel from "~/components/framedPanel";
 import PillAction from "~/components/pillAction";
 import PokemonSprite from "~/components/pokemonSprite";
@@ -18,13 +20,60 @@ export default function Home() {
     const { playerId, player } = useRoutePlayer();
     const navigate = useNavigate();
     const [pokedex, setPokedex] = useState<pokemon[] | null>(null);
+    const [team, setTeam] = useState<pokemon[] | null>(null);
+    const [search, setSearch] = useState("");
+    const [matches, setMatches] = useState<pokemon[] | null>(null);
+    const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    const showError = (err: unknown, fallback: string) => setError(err instanceof Error ? err.message : fallback);
+
     useEffect(() => {
-        getPokedex()
-            .then(setPokedex)
-            .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load your Pokémon."));
-    }, []);
+        if (!playerId) return;
+        Promise.all([getPokedex(playerId), getTeam(playerId)])
+            .then(([dex, saved]) => {
+                setPokedex(dex);
+                setTeam(saved);
+            })
+            .catch((err) => showError(err, "Couldn't load your Pokémon."));
+    }, [playerId]);
+
+    // Searches on the server once typing pauses. An empty search shows the whole pokedex.
+    useEffect(() => {
+        const text = search.trim();
+        if (!text) {
+            setMatches(null);
+            return;
+        }
+        let cancelled = false;
+        const timer = setTimeout(() => {
+            getPokedex(playerId, text)
+                .then((found) => !cancelled && setMatches(found))
+                .catch((err) => !cancelled && showError(err, "Couldn't search your Pokédex."));
+        }, 250);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [search, playerId]);
+
+    const teamIds = team?.map((p) => p.id) ?? [];
+
+    const toggleTeam = async (pokemon: pokemon) => {
+        setBusy(true);
+        setError(null);
+        try {
+            setTeam(
+                teamIds.includes(pokemon.id)
+                    ? await removeTeamMember(playerId, pokemon.id)
+                    : await addTeamMember(playerId, pokemon.id),
+            );
+        } catch (err) {
+            showError(err, "Couldn't change your team.");
+        } finally {
+            setBusy(false);
+        }
+    };
 
     const signOut = () => {
         forgetStoredPlayer();
@@ -77,33 +126,21 @@ export default function Home() {
                 </FramedPanel>
             </section>
 
-            <section aria-labelledby="team-h" className="flex flex-col gap-5">
-                <h2 id="team-h" className="m-0 font-pixel text-3xl font-bold text-cream">
-                    Your Pokémon{pokedex ? ` (${pokedex.length})` : ""}
-                </h2>
-                {error && <p role="alert" className="m-0 font-mono text-sm text-[#e8836a]">{error}</p>}
-                {pokedex?.length === 0 && (
-                    <p className="m-0 font-mono text-sm text-muted">
-                        No Pokémon yet. <Link to={`/${playerId}/encounter`} className="text-gold">Find one in the wild.</Link>
-                    </p>
-                )}
-                <ul className="m-0 grid list-none grid-cols-1 gap-5 p-0 sm:grid-cols-2 lg:grid-cols-3">
-                    {pokedex?.map((pokemon) => (
-                        <li
-                            key={pokemon.id}
-                            className="flex items-center gap-4 rounded border-4 border-brick bg-sand p-4 shadow-[inset_0_0_0_2px_var(--color-sand),inset_0_0_0_3px_var(--color-umber)]"
-                        >
-                            <div className="shrink-0 bg-parchment">
-                                <PokemonSprite name={pokemon.name} imageUrl={pokemon.imageUrl} size="sm" />
-                            </div>
-                            <div className="flex flex-col gap-1">
-                                <span className="font-pixel text-xl font-bold uppercase text-umber">{pokemon.name}</span>
-                                <span className="font-mono text-xs text-sepia">{pokemon.types.map((t) => t.name).join(" / ")}</span>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-            </section>
+            {error && <p role="alert" className="m-0 font-mono text-sm text-[#e8836a]">{error}</p>}
+
+            <TeamSection team={team} onRemove={toggleTeam} busy={busy} />
+
+            <PokedexSection
+                results={search.trim() ? matches : pokedex}
+                total={pokedex?.length ?? null}
+                search={search}
+                onSearch={setSearch}
+                teamIds={teamIds}
+                teamFull={teamIds.length >= MAX_TEAM_SIZE}
+                onToggle={toggleTeam}
+                busy={busy}
+                encounterHref={`/${playerId}/encounter`}
+            />
         </Screen>
     );
 }

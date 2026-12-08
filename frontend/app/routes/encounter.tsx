@@ -41,7 +41,7 @@ export default function Encounter() {
         setBalls(STARTING_BALLS);
         setError(null);
         try {
-            setWild(await getWildPokemon());
+            setWild(await getWildPokemon(playerId));
             setPhase({ kind: "appeared", message: "Throw a Poké Ball to try to catch it." });
         } catch (err) {
             if (err instanceof ApiError && err.status === 409) {
@@ -50,7 +50,7 @@ export default function Encounter() {
             }
             setError(err instanceof Error ? err.message : "Couldn't find a wild Pokémon.");
         }
-    }, []);
+    }, [playerId]);
 
     useEffect(() => {
         search();
@@ -64,7 +64,7 @@ export default function Encounter() {
         setBalls(left);
         try {
             if (Math.random() < CATCH_CHANCE) {
-                await catchPokemon(wild.id);
+                await catchPokemon(playerId, wild.id);
                 setPhase({ kind: "caught" });
             } else if (left === 0) {
                 setPhase({ kind: "fled" });

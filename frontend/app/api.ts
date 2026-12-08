@@ -30,8 +30,19 @@ export const getPlayer = (id: string) => request<player>("GET", `/players/${id}`
 export const renamePlayer = (id: string, name: string) => request<player>("PATCH", `/players/${id}`, { name });
 export const deletePlayer = (id: string) => request<void>("DELETE", `/players/${id}`);
 
-// Pokedex
-export const getPokedex = () => request<pokemon[]>("GET", "/pokemon");
+// A player's own pokedex. `search` matches part of a name.
+export const getPokedex = (playerId: string, search?: string) =>
+    request<pokemon[]>(
+        "GET",
+        `/players/${playerId}/pokemon${search !== undefined ? `?search=${encodeURIComponent(search)}` : ""}`,
+    );
+
+// A player's saved team, leader first. Adding and removing return the new team.
+export const getTeam = (playerId: string) => request<pokemon[]>("GET", `/players/${playerId}/team`);
+export const addTeamMember = (playerId: string, pokemonId: number) =>
+    request<pokemon[]>("POST", `/players/${playerId}/team`, { pokemonId });
+export const removeTeamMember = (playerId: string, pokemonId: number) =>
+    request<pokemon[]>("DELETE", `/players/${playerId}/team/${pokemonId}`);
 
 // Battles. Every call passes the viewer's id so the server shows their hidden team.
 export const createComputerBattle = (playerId: string) =>
@@ -63,8 +74,9 @@ export const leaveBattle = (battleId: string, playerId: string) =>
 export type turnResultLike = turnResult | { status: "waiting-for-opponent"; battle: battle };
 
 // A random pokemon the player hasn't caught yet. Catching it is a separate call.
-export const getWildPokemon = () => request<pokemon>("GET", "/pokemon/wild");
-export const catchPokemon = (id: number) => request<pokemon>("POST", "/pokemon", { id });
+export const getWildPokemon = (playerId: string) => request<pokemon>("GET", `/players/${playerId}/pokemon/wild`);
+export const catchPokemon = (playerId: string, id: number) =>
+    request<pokemon>("POST", `/players/${playerId}/pokemon`, { id });
 // Stands in for signing in until there are passwords.
 export const findPlayerByName = (name: string) =>
     request<player>("GET", `/players?name=${encodeURIComponent(name)}`);
