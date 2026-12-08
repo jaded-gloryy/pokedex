@@ -84,3 +84,11 @@ export const clearBattles = () => {
     battles.clear();
     queues.clear();
 };
+
+// Forgets battles that were deleted from the database, e.g. with their player.
+export const forgetBattles = (ids) => {
+    for (const id of ids) {
+        battles.delete(id);
+        queues.delete(id);
+    }
+};

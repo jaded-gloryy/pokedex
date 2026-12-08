@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import pokemonRouter from '../routes/pokemon.js';
 import movesRouter from '../routes/moves.js';
 import battleRouter from '../routes/battle.js';
+import playersRouter from '../routes/players.js';
 import { query } from '../db.js';
 import { addPokemon, getAllPokemon } from '../store.js';
 import { clearBattles } from '../battleStore.js';
@@ -69,6 +70,7 @@ const listen = () =>
         app.use('/pokemon', pokemonRouter);
         app.use('/moves', movesRouter);
         app.use('/battle', battleRouter);
+        app.use('/players', playersRouter);
 
         const server = app.listen(0, () => {
             const { port } = server.address();
