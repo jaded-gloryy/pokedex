@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pokedex
+      POSTGRES_PASSWORD: pokedex
+      POSTGRES_DB: pokemon_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Run once, on the first start with an empty volume
+      - ./backend/create-test-db.sql:/docker-entrypoint-initdb.d/00-create-test-db.sql
+      - ./backend/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+
+  pgadmin:
+    image: dpage/pgadmin4:9
+    # In server mode pgAdmin looks for the server's PassFile inside the user's storage
+    # folder, so copy pgpass there first. The Pokedex server then connects without a prompt.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        dir=/var/lib/pgadmin/storage/$$(echo "$$PGADMIN_DEFAULT_EMAIL" | tr @ _)
+        mkdir -p "$$dir" && cp /pgpass "$$dir/pgpass" && chmod 600 "$$dir/pgpass"
+        exec /entrypoint.sh
+    depends_on:
+      - db
+    environment:
+      # Login for the pgAdmin web UI. Override in a .env file next to this one.
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@pokedex.dev}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-pokedex}
+      PGADMIN_LISTEN_PORT: 80
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+      # Preconfigured connection to the db service; only loaded on pgAdmin's first start
+      - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
+      - ./pgadmin/pgpass:/pgpass:ro
+
+volumes:
+  pgdata:
+  pgadmin-data:

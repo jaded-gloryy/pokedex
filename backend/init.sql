@@ -1,14 +1,51 @@
--- 1. Create the database
-CREATE DATABASE pokemon_db;
+-- Schema for the pokedex. Safe to run more than once.
+-- docker-compose runs it on first start; the tests run it against the test database.
 
--- 2. Switch context to the new database
-USE pokemon_db;
-
--- 3. Initialize your tables
-CREATE TABLE pokemon (
-    id INT PRIMARY KEY,
-    name TEXT NOT NULL,
-    imageUrl TEXT,
-    types JSONB,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+-- pokemon is a cache of PokeAPI data, one row per species, shared by every player.
+CREATE TABLE IF NOT EXISTS pokemon (
+    id          INT PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    image_url   TEXT,
+    stats       JSONB NOT NULL,
+    types       TEXT[] NOT NULL,   -- type names; PokeAPI urls are rebuilt from them
+    moves       TEXT[] NOT NULL,   -- every move the species can learn, by name
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS players (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name        TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- A player's pokedex is their rows here. Each player owns a species at most once,
+-- with their own set of up to 4 learned moves.
+CREATE TABLE IF NOT EXISTS owned_pokemon (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id      UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    pokemon_id     INT  NOT NULL REFERENCES pokemon(id),
+    learned_moves  TEXT[] NOT NULL CHECK (cardinality(learned_moves) <= 4),
+    caught_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (player_id, pokemon_id)
+);
+
+-- Battles are saved whole after every change, so they survive a restart.
+CREATE TABLE IF NOT EXISTS battles (
+    id               UUID PRIMARY KEY,
+    status           TEXT NOT NULL,
+    turn             INT  NOT NULL,
+    players          JSONB NOT NULL,   -- { [player uuid]: hand }
+    pending_actions  JSONB NOT NULL DEFAULT '{}',
+    winner_id        UUID REFERENCES players(id),
+    end_reason       TEXT,
+    log              JSONB NOT NULL DEFAULT '[]',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Until there are player accounts, every request uses the first player's pokedex.
+-- The computer is the opponent in battles against the computer.
+INSERT INTO players (id, name) VALUES
+    ('00000000-0000-0000-0000-000000000001', 'player'),
+    ('00000000-0000-0000-0000-000000000002', 'computer')
+ON CONFLICT DO NOTHING;

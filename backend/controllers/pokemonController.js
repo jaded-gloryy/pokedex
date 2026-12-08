@@ -3,6 +3,8 @@ import {
     getAllPokemon,
     findPokemonById,
     findPokemonByName,
+    findCachedPokemon,
+    cachePokemon,
     addPokemon,
     removePokemon
 } from "../store.js";
@@ -65,6 +67,19 @@ export const fetchPokemonDataExternal = async (id) => {
 }
 
 
+// Species data from the cache, falling back to PokeAPI (and caching the result).
+// New catches start with the first 4 moves the species can learn.
+export const getSpecies = async (id) => {
+    const cached = await findCachedPokemon(id);
+    if (cached) {
+        return { ...cached, learnedMoves: cached.moves.slice(0, 4) };
+    }
+    const fetched = await fetchPokemonDataExternal(id);
+    if (fetched) await cachePokemon(fetched);
+    return fetched;
+};
+
+
 export const getPokemon = async (req, res) => {
     // if theres a name in the query call searchbyname
     const name = req.query.name
@@ -125,7 +140,7 @@ export const addPokemonToPokedex = async (req, res) => {
         return;
     }
 
-    const pokemonData = await fetchPokemonDataExternal(id);
+    const pokemonData = await getSpecies(id);
     if (!pokemonData) {
         res.status(404).send({ error: 'Pokemon not found in the external API.' });
         return;
@@ -136,7 +151,7 @@ export const addPokemonToPokedex = async (req, res) => {
         res.status(400).send(alreadyExists);
         return;
     }
-    res.status(201).send(pokemonData);
+    res.status(201).send(await findPokemonById(id));
 };
 
 // Ids a random encounter can pick from. Matches the range isValidPokemonId accepts.
@@ -153,7 +168,7 @@ export const encounterPokemon = async (req, res) => {
     }
 
     const id = unseen[Math.floor(Math.random() * unseen.length)];
-    const pokemonData = await fetchPokemonDataExternal(id);
+    const pokemonData = await getSpecies(id);
     if (!pokemonData) {
         res.status(502).send({ error: 'Could not fetch a Pokemon from the external API. Try again.' });
         return;
@@ -164,7 +179,7 @@ export const encounterPokemon = async (req, res) => {
         res.status(409).send({ error: `${pokemonData.name} was just added to your pokedex. Try again.` });
         return;
     }
-    res.status(201).send(pokemonData);
+    res.status(201).send(await findPokemonById(id));
 };
 
 export const removePokemonFromPokedex = async (req, res) => {

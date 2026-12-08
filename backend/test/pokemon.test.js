@@ -49,12 +49,13 @@ describe('/pokemon routes', () => {
                     specialDefense: 65,
                     speed: 45,
                 },
+                // Only names are stored, so urls use the name rather than the PokeAPI id
                 types: [
-                    { name: 'grass', url: 'https://pokeapi.co/api/v2/type/12/' },
-                    { name: 'poison', url: 'https://pokeapi.co/api/v2/type/4/' },
+                    { name: 'grass', url: 'https://pokeapi.co/api/v2/type/grass/' },
+                    { name: 'poison', url: 'https://pokeapi.co/api/v2/type/poison/' },
                 ],
-                moves: [{ name: 'tackle', url: 'https://pokeapi.co/api/v2/move/33/' }],
-                learnedMoves: [{ name: 'tackle', url: 'https://pokeapi.co/api/v2/move/33/' }],
+                moves: [{ name: 'tackle', url: 'https://pokeapi.co/api/v2/move/tackle/' }],
+                learnedMoves: [{ name: 'tackle', url: 'https://pokeapi.co/api/v2/move/tackle/' }],
             });
         });
 

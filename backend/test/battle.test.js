@@ -1,7 +1,8 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, call, mockPokeApi } from './helpers.js';
+import { startServer, call, mockPokeApi, addPlayer } from './helpers.js';
 import { clearBattles, getBattle as getStoredBattle } from '../battleStore.js';
+import { COMPUTER_PLAYER_ID as COMPUTER } from '../store.js';
 import {
     pokemonApi,
     emberApi,
@@ -66,8 +67,11 @@ const moveRoutes = Object.fromEntries(
         .flatMap((api) => [[`/api/v2/move/${api.id}`, api], [`/api/v2/move/${api.name}`, api]]),
 );
 
-const ASH = 'ash';
-const GARY = 'gary';
+// Battle players are rows in the players table, added in before()
+const ASH = '00000000-0000-0000-0000-00000000a5a5';
+const GARY = '00000000-0000-0000-0000-00000000ca7e';
+// A valid player id that is never in the battle
+const BROCK = '00000000-0000-0000-0000-00000000b0c4';
 
 describe('/battle routes', () => {
     let server;
@@ -109,6 +113,8 @@ describe('/battle routes', () => {
             [`/api/v2/pokemon/${ROCK_WATER}`]: pokemonApi(ROCK_WATER, 'omanyte', ['rock', 'water']),
         });
         server = await startServer();
+        await addPlayer('ash', ASH);
+        await addPlayer('gary', GARY);
 
         // Battles only work with pokemon in the pokedex, so catch them first.
         for (const id of [ATTACKER, STATUS_ATTACKER, PHYSICAL_ATTACKER, GRASS, WATER, NORMAL, GHOST, WATER_TANK, WALL, FAST, BUG_GRASS, ROCK_WATER]) {
@@ -168,8 +174,8 @@ describe('/battle routes', () => {
     const teamIds = (battle, playerId) => battle.players[playerId].team.map((p) => p.id);
     const pokemonIn = (battle, playerId, id) => battle.players[playerId].team.find((p) => p.id === id);
     // Skips the turns it would take to wear a pokemon down
-    const setHp = (battleId, playerId, id, hp) => {
-        pokemonIn(getStoredBattle(battleId), playerId, id).currentHp = hp;
+    const setHp = async (battleId, playerId, id, hp) => {
+        pokemonIn(await getStoredBattle(battleId), playerId, id).currentHp = hp;
     };
 
     describe('POST /battle', () => {
@@ -205,7 +211,10 @@ describe('/battle routes', () => {
             ['the same player twice', { playerIds: [ASH, ASH] }],
             ['an unknown opponent', { playerIds: [ASH], opponent: 'robot' }],
             ['two players against the computer', { playerIds: [ASH, GARY], opponent: 'computer' }],
-            ['a player named computer', { playerIds: ['computer'], opponent: 'computer' }],
+            ['the computer as the player', { playerIds: [COMPUTER], opponent: 'computer' }],
+            ['the computer as one of two players', { playerIds: [ASH, COMPUTER] }],
+            ['a player id that is not a UUID', { playerIds: ['ash', GARY] }],
+            ['an uppercase UUID', { playerIds: [ASH, GARY.toUpperCase()] }],
             ['an unknown item', { playerIds: [ASH, GARY], items: { [ASH]: [{ name: 'master-ball', quantity: 1 }] } }],
         ]) {
             it(`rejects ${label} with 400`, async () => {
@@ -213,6 +222,13 @@ describe('/battle routes', () => {
                 assert.equal(res.status, 400);
             });
         }
+
+        it('returns 404 for a player that does not exist', async () => {
+            const stranger = '00000000-0000-0000-0000-0000000000ff';
+            const res = await call(server.baseUrl, 'POST', '/battle', { playerIds: [ASH, stranger] });
+            assert.equal(res.status, 404);
+            assert.match(res.body.error, new RegExp(stranger));
+        });
     });
 
     describe('POST /battle/:id/team', () => {
@@ -267,7 +283,7 @@ describe('/battle routes', () => {
 
         it('rejects a player who is not in the battle with 403', async () => {
             const battleId = await create({ playerIds: [ASH, GARY] });
-            assert.equal((await addToTeam(battleId, 'brock', ATTACKER)).status, 403);
+            assert.equal((await addToTeam(battleId, BROCK, ATTACKER)).status, 403);
         });
     });
 
@@ -306,7 +322,7 @@ describe('/battle routes', () => {
             await fillTeam(battleId, ASH, [ATTACKER]);
             const res = await act(battleId, 'start', { playerId: ASH });
             assert.equal(res.status, 400);
-            assert.match(res.body.error, /gary has no pokemon/);
+            assert.equal(res.body.error, `${GARY} has no pokemon on their team.`);
         });
 
         it('rejects battle actions before the battle starts with 409', async () => {
@@ -356,7 +372,7 @@ describe('/battle routes', () => {
 
         it('hides every bench from a spectator', async () => {
             const battleId = await start([ATTACKER, GRASS], [FAST, WATER]);
-            for (const viewer of [undefined, 'brock']) {
+            for (const viewer of [undefined, BROCK]) {
                 const view = await getBattle(battleId, viewer);
                 assert.deepEqual(teamIds(view, ASH), [ATTACKER]);
                 assert.deepEqual(teamIds(view, GARY), [FAST]);
@@ -555,7 +571,7 @@ describe('/battle routes', () => {
 
         it('rejects a player who is not in the battle with 403', async () => {
             const battleId = await start([ATTACKER], [GRASS]);
-            assert.equal((await attack(battleId, 'brock', EMBER)).status, 403);
+            assert.equal((await attack(battleId, BROCK, EMBER)).status, 403);
         });
     });
 
@@ -635,10 +651,10 @@ describe('/battle routes', () => {
             hit(t);
             const { battleId, res } = await startVsComputer([ATTACKER, WATER]);
             assert.equal(res.status, 200);
-            assert.equal(res.body.players.computer.isComputer, true);
-            assert.equal(res.body.players.computer.activePokemonId, GRASS);
+            assert.equal(res.body.players[COMPUTER].isComputer, true);
+            assert.equal(res.body.players[COMPUTER].activePokemonId, GRASS);
             // Its bench is hidden from the player, so check the stored battle
-            const computer = getStoredBattle(battleId).players.computer;
+            const computer = (await getStoredBattle(battleId)).players[COMPUTER];
             assert.deepEqual(computer.team.map((p) => [p.id, p.currentHp]), [[GRASS, 125], [IVYSAUR, 125]]);
         });
 
@@ -647,8 +663,8 @@ describe('/battle routes', () => {
             const { battleId } = await startVsComputer([ATTACKER]);
             const res = await attack(battleId, ASH, SWIFT);
             assert.equal(res.status, 200);
-            assert.deepEqual(res.body.events.map((e) => e.playerId).sort(), ['ash', 'computer']);
-            assert.equal(res.body.events.find((e) => e.playerId === 'computer').details.move.name, 'swift');
+            assert.deepEqual(res.body.events.map((e) => e.playerId).sort(), [ASH, COMPUTER].sort());
+            assert.equal(res.body.events.find((e) => e.playerId === COMPUTER).details.move.name, 'swift');
             assert.equal(res.body.battle.turn, 2);
         });
 
@@ -659,17 +675,17 @@ describe('/battle routes', () => {
             const res = await attack(battleId, ASH, EMBER);
 
             const last = res.body.events.at(-1);
-            assert.equal(last.playerId, 'computer');
+            assert.equal(last.playerId, COMPUTER);
             assert.equal(last.action, 'switch');
-            assert.equal(res.body.battle.players.computer.activePokemonId, IVYSAUR);
-            assert.equal(res.body.battle.players.computer.mustSwitch, false);
+            assert.equal(res.body.battle.players[COMPUTER].activePokemonId, IVYSAUR);
+            assert.equal(res.body.battle.players[COMPUTER].mustSwitch, false);
             assert.equal(res.body.battle.status, 'active');
         });
 
         it('does not let anyone act as the computer', async (t) => {
             hit(t);
             const { battleId } = await startVsComputer([ATTACKER]);
-            assert.equal((await attack(battleId, 'computer', SWIFT)).status, 403);
+            assert.equal((await attack(battleId, COMPUTER, SWIFT)).status, 403);
         });
 
         it('returns 502 and stays waiting when its team cannot be fetched', async (t) => {
@@ -835,7 +851,7 @@ describe('/battle routes', () => {
         it('heals the attacker with a draining move', async (t) => {
             hit(t);
             const battleId = await start([PHYSICAL_ATTACKER], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
-            setHp(battleId, ASH, PHYSICAL_ATTACKER, 25);
+            await setHp(battleId, ASH, PHYSICAL_ATTACKER, 25);
             await potion(battleId, GARY);
             const report = (await attack(battleId, ASH, GIGA_DRAIN)).body.events[1].details;
             assertResult(report, { damageDealt: 29, effectiveness: 'normal', outcome: 'hit' });
@@ -902,7 +918,7 @@ describe('/battle routes', () => {
         it('survives a knockout hit at 1 HP with endure', async (t) => {
             hit(t);
             const battleId = await start([ATTACKER], [FAST]);
-            setHp(battleId, GARY, FAST, 72); // below full, so only endure can save it
+            await setHp(battleId, GARY, FAST, 72); // below full, so only endure can save it
             await attack(battleId, ASH, FIRE_BLAST);
             const res = await attack(battleId, GARY, ENDURE);
             const [braced, hit145] = res.body.events.map((e) => e.details);
@@ -921,7 +937,7 @@ describe('/battle routes', () => {
 
             await attack(battleId, ASH, PROTECT);
             await attack(battleId, GARY, PROTECT);
-            setHp(battleId, ASH, STATUS_ATTACKER, 125);
+            await setHp(battleId, ASH, STATUS_ATTACKER, 125);
             await attack(battleId, ASH, EMBER);
             const res = await attack(battleId, GARY, SWIFT);
             const swift = res.body.events.find((e) => e.playerId === GARY).details;
@@ -948,7 +964,7 @@ describe('/battle routes', () => {
         it('makes a player replace a pokemon that fainted from its status', async (t) => {
             hit(t);
             const battleId = await start([STATUS_ATTACKER], [FAST, WATER]);
-            setHp(battleId, GARY, FAST, 5);
+            await setHp(battleId, GARY, FAST, 5);
             await attack(battleId, ASH, WILL_O_WISP);
             const res = await attack(battleId, GARY, SWIFT);
 
@@ -962,7 +978,7 @@ describe('/battle routes', () => {
         it('makes a player replace a pokemon that fainted from its own recoil', async (t) => {
             hit(t);
             const battleId = await start([PHYSICAL_ATTACKER, GRASS], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
-            setHp(battleId, ASH, PHYSICAL_ATTACKER, 10);
+            await setHp(battleId, ASH, PHYSICAL_ATTACKER, 10);
             await potion(battleId, GARY);
             const res = await attack(battleId, ASH, DOUBLE_EDGE);
             assert.match(res.body.events[1].details.message, /charizard fainted!$/);
@@ -972,8 +988,8 @@ describe('/battle routes', () => {
         it('lets the attacker win when recoil knocks it out on the winning hit', async (t) => {
             hit(t);
             const battleId = await start([PHYSICAL_ATTACKER], [NORMAL], { [GARY]: [{ name: 'potion', quantity: 1 }] });
-            setHp(battleId, ASH, PHYSICAL_ATTACKER, 10);
-            setHp(battleId, GARY, NORMAL, 30);
+            await setHp(battleId, ASH, PHYSICAL_ATTACKER, 10);
+            await setHp(battleId, GARY, NORMAL, 30);
             await potion(battleId, GARY); // rattata back to 50
             const res = await attack(battleId, ASH, DOUBLE_EDGE);
             const report = res.body.events[1].details;
@@ -986,7 +1002,7 @@ describe('/battle routes', () => {
         it('has no winner when both last pokemon faint to status at once', async (t) => {
             hit(t);
             const battleId = await start([STATUS_ATTACKER], [FAST]);
-            const stored = getStoredBattle(battleId);
+            const stored = await getStoredBattle(battleId);
             for (const playerId of [ASH, GARY]) {
                 Object.assign(stored.players[playerId].team[0], { status: 'poison', currentHp: 3 });
             }

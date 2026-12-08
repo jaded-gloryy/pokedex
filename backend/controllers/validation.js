@@ -18,8 +18,12 @@ export const isValidName = ( name ) => {
 export const isValidMoveId = (id) =>
     (typeof id === 'number' || typeof id === 'string') && /^(?!0)[a-z0-9]+(-[a-z0-9]+)*$/.test(String(id));
 
-// Player ids are any non-empty string until there's a user system.
-export const isValidPlayerId = (id) => typeof id === 'string' && id.trim() !== '';
+// Lowercase only, the way Postgres returns them, so one id can't appear as two keys.
+export const isUuid = (id) =>
+    typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
+
+// Player ids are the UUIDs of rows in the players table.
+export const isValidPlayerId = isUuid;
 
 // Error carrying the HTTP status the route should respond with.
 export class HttpError extends Error {
