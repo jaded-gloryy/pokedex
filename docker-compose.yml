@@ -1,0 +1,17 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pokedex
+      POSTGRES_PASSWORD: pokedex
+      POSTGRES_DB: pokemon_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Run once, on the first start with an empty volume
+      - ./backend/create-test-db.sql:/docker-entrypoint-initdb.d/00-create-test-db.sql
+      - ./backend/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+
+volumes:
+  pgdata:
