@@ -61,3 +61,10 @@ export const leaveBattle = (battleId: string, playerId: string) =>
 
 // Attacking against another person can wait for their move: 202 with only the battle.
 export type turnResultLike = turnResult | { status: "waiting-for-opponent"; battle: battle };
+
+// A random pokemon the player hasn't caught yet. Catching it is a separate call.
+export const getWildPokemon = () => request<pokemon>("GET", "/pokemon/wild");
+export const catchPokemon = (id: number) => request<pokemon>("POST", "/pokemon", { id });
+// Stands in for signing in until there are passwords.
+export const findPlayerByName = (name: string) =>
+    request<player>("GET", `/players?name=${encodeURIComponent(name)}`);
