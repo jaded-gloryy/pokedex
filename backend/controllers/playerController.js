@@ -4,6 +4,7 @@ import {
     DEFAULT_PLAYER_ID,
     createPlayer as insertPlayer,
     findPlayer,
+    findPlayerByName,
     renamePlayer,
     deletePlayer as removePlayer,
 } from '../store.js';
@@ -43,9 +44,33 @@ export const createPlayer = async (req, res) => {
         return;
     }
     try {
+        if (await findPlayerByName(name)) {
+            res.status(409).send({ error: `The name ${name} is taken.` });
+            return;
+        }
         res.status(201).send(await insertPlayer(name));
     } catch (error) {
         sendError(res, error, 'Error creating player:');
+    }
+};
+
+// GET /players?name=
+// Finds a player by name, ignoring case. Stands in for signing in until there are passwords.
+export const findPlayerNamed = async (req, res) => {
+    const name = cleanName(req.query.name);
+    if (!name) {
+        res.status(400).send(nameError);
+        return;
+    }
+    try {
+        const player = await findPlayerByName(name);
+        if (!player || player.id === COMPUTER_PLAYER_ID) {
+            res.status(404).send({ error: `No trainer is named ${name}.` });
+            return;
+        }
+        res.status(200).send(player);
+    } catch (error) {
+        sendError(res, error, 'Error finding player:');
     }
 };
 
@@ -79,6 +104,11 @@ export const updatePlayerName = async (req, res) => {
         return;
     }
     try {
+        const taken = await findPlayerByName(name);
+        if (taken && taken.id !== id) {
+            res.status(409).send({ error: `The name ${name} is taken.` });
+            return;
+        }
         const player = await renamePlayer(id, name);
         if (!player) {
             res.status(404).send({ error: 'Player not found.' });

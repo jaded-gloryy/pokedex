@@ -111,6 +111,12 @@ export const createPlayer = async (name) => {
     return toPlayer(rows[0]);
 };
 
+// Names are unique ignoring case, so a name can sign a player in.
+export const findPlayerByName = async (name) => {
+    const { rows } = await query('SELECT * FROM players WHERE lower(name) = lower($1) ORDER BY created_at LIMIT 1', [name]);
+    return rows[0] ? toPlayer(rows[0]) : undefined;
+};
+
 export const findPlayer = async (id) => {
     const { rows } = await query('SELECT * FROM players WHERE id = $1', [id]);
     return rows[0] ? toPlayer(rows[0]) : undefined;

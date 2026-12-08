@@ -7,6 +7,11 @@ import { COMPUTER_PLAYER_ID, DEFAULT_PLAYER_ID } from '../store.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MISSING = '11111111-1111-4111-8111-111111111111';
 
+// Players stay in the test database between runs and names must be unique,
+// so each run uses names no earlier run has.
+const run = Date.now().toString(36);
+const unique = (name) => `${name}-${run}`;
+
 describe('/players routes', () => {
     let server;
 
@@ -20,23 +25,24 @@ describe('/players routes', () => {
 
     describe('POST /players', () => {
         it('creates a player with a generated id and returns 201', async () => {
-            const res = await call(server.baseUrl, 'POST', '/players', { name: 'Ash' });
+            const res = await call(server.baseUrl, 'POST', '/players', { name: unique('Ash') });
             assert.equal(res.status, 201);
             assert.match(res.body.id, UUID);
-            assert.equal(res.body.name, 'Ash');
+            assert.equal(res.body.name, unique('Ash'));
             assert.ok(res.body.createdAt);
         });
 
         it('trims the name', async () => {
-            const res = await call(server.baseUrl, 'POST', '/players', { name: '  Misty  ' });
+            const res = await call(server.baseUrl, 'POST', '/players', { name: `  ${unique('Misty')}  ` });
             assert.equal(res.status, 201);
-            assert.equal(res.body.name, 'Misty');
+            assert.equal(res.body.name, unique('Misty'));
         });
 
-        it('gives each player a different id', async () => {
-            const a = await call(server.baseUrl, 'POST', '/players', { name: 'Red' });
-            const b = await call(server.baseUrl, 'POST', '/players', { name: 'Red' });
-            assert.notEqual(a.body.id, b.body.id);
+        it('returns 409 for a name that is taken, ignoring case', async () => {
+            const first = await call(server.baseUrl, 'POST', '/players', { name: unique('Red') });
+            assert.equal(first.status, 201);
+            const res = await call(server.baseUrl, 'POST', '/players', { name: unique('Red').toUpperCase() });
+            assert.equal(res.status, 409);
         });
 
         for (const [label, body] of [
@@ -52,6 +58,30 @@ describe('/players routes', () => {
                 assert.match(res.body.error, /name/);
             });
         }
+    });
+
+    describe('GET /players?name=', () => {
+        it('finds a player by name, ignoring case', async () => {
+            const id = await addPlayer(unique('Koga'));
+            const res = await call(server.baseUrl, 'GET', `/players?name=${unique('koga')}`);
+            assert.equal(res.status, 200);
+            assert.equal(res.body.id, id);
+        });
+
+        it('returns 404 for a name nobody has', async () => {
+            const res = await call(server.baseUrl, 'GET', '/players?name=Nobody');
+            assert.equal(res.status, 404);
+        });
+
+        it('never signs in as the computer', async () => {
+            const res = await call(server.baseUrl, 'GET', '/players?name=computer');
+            assert.equal(res.status, 404);
+        });
+
+        it('returns 400 with no name', async () => {
+            const res = await call(server.baseUrl, 'GET', '/players');
+            assert.equal(res.status, 400);
+        });
     });
 
     describe('GET /players/:id', () => {
@@ -77,12 +107,26 @@ describe('/players routes', () => {
     describe('PATCH /players/:id', () => {
         it('renames the player', async () => {
             const id = await addPlayer('Gary');
-            const res = await call(server.baseUrl, 'PATCH', `/players/${id}`, { name: 'Blue' });
+            const res = await call(server.baseUrl, 'PATCH', `/players/${id}`, { name: unique('Blue') });
             assert.equal(res.status, 200);
-            assert.equal(res.body.name, 'Blue');
+            assert.equal(res.body.name, unique('Blue'));
 
             const fetched = await call(server.baseUrl, 'GET', `/players/${id}`);
-            assert.equal(fetched.body.name, 'Blue');
+            assert.equal(fetched.body.name, unique('Blue'));
+        });
+
+        it('returns 409 for a name another player has', async () => {
+            await addPlayer(unique('Giovanni'));
+            const id = await addPlayer(unique('Blaine'));
+            const res = await call(server.baseUrl, 'PATCH', `/players/${id}`, { name: unique('giovanni') });
+            assert.equal(res.status, 409);
+        });
+
+        it('lets a player keep their own name in a different case', async () => {
+            const id = await addPlayer(unique('Bruno'));
+            const res = await call(server.baseUrl, 'PATCH', `/players/${id}`, { name: unique('Bruno').toUpperCase() });
+            assert.equal(res.status, 200);
+            assert.equal(res.body.name, unique('Bruno').toUpperCase());
         });
 
         it('returns 400 for a bad name and keeps the old one', async () => {
