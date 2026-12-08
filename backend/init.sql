@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS players (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- A player's saved team: up to 6 pokemon ids from their pokedex, leader first.
+-- Added after the table, so databases created before it get the column too.
+ALTER TABLE players ADD COLUMN IF NOT EXISTS team INT[] NOT NULL DEFAULT '{}'
+    CHECK (cardinality(team) <= 6);
+
 -- A player's pokedex is their rows here. Each player owns a species at most once,
 -- with their own set of up to 4 learned moves.
 CREATE TABLE IF NOT EXISTS owned_pokemon (

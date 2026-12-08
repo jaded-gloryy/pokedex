@@ -9,7 +9,8 @@ import {
     } from '../controllers/pokemonController.js';
 
 //define the router
-const pokemonRouter = express.Router();
+// mergeParams: also mounted at /players/:playerId/pokemon, where :playerId picks the pokedex
+const pokemonRouter = express.Router({ mergeParams: true });
 
 // define all routes
 pokemonRouter.get('/', getPokemon);

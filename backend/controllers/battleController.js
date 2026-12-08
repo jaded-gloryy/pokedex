@@ -164,7 +164,7 @@ export const addToTeam = (req, res) =>
             res.status(400).send({ error: `A team can have at most ${MAX_TEAM_SIZE} pokemon.` });
             return;
         }
-        const pokemon = await findPokemonById(pokemonId);
+        const pokemon = await findPokemonById(pokemonId, playerId);
         if (!pokemon) {
             res.status(404).send({ error: `Pokemon ${pokemonId} is not in your pokedex.` });
             return;
