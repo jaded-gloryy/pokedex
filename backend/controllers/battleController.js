@@ -148,7 +148,7 @@ export const createBattle = async (req, res) => {
 // POST /battle/:id/team body = { playerId, pokemonId }
 // Adds a pokemon from the pokedex to the player's team before the battle starts.
 export const addToTeam = (req, res) =>
-    withBattle(req, res, 'Error adding to team:', async (battle, playerId) => {
+    withBattle(req, res, 'Error adding to team:', async (battle, playerId, res) => {
         const { pokemonId } = req.body;
         const hand = battle.players[playerId];
 
@@ -177,7 +177,7 @@ export const addToTeam = (req, res) =>
 
 // DELETE /battle/:id/team/:pokemonId body = { playerId }
 export const removeFromTeam = (req, res) =>
-    withBattle(req, res, 'Error removing from team:', (battle, playerId) => {
+    withBattle(req, res, 'Error removing from team:', (battle, playerId, res) => {
         const hand = battle.players[playerId];
         const index = hand.team.findIndex((p) => p.id === Number(req.params.pokemonId));
         if (index === -1) {
@@ -193,7 +193,7 @@ export const removeFromTeam = (req, res) =>
 // POST /battle/:id/start body = { playerId }
 // Either player can start once every player has a team. The computer's team is picked here.
 export const startBattle = (req, res) =>
-    withBattle(req, res, 'Error starting battle:', async (battle, playerId) => {
+    withBattle(req, res, 'Error starting battle:', async (battle, playerId, res) => {
         const hands = Object.values(battle.players);
         const humans = hands.filter((hand) => !hand.isComputer);
 
@@ -233,7 +233,7 @@ export const getBattleById = async (req, res) => {
 // POST /battle/:id/leave body = { playerId }
 // Before the battle starts this cancels it. After, the other player wins right away.
 export const leaveBattle = (req, res) =>
-    withBattle(req, res, 'Error leaving battle:', (battle, playerId) => {
+    withBattle(req, res, 'Error leaving battle:', (battle, playerId, res) => {
         if (battle.status === 'waiting') {
             finishBattle(battle, null, 'cancelled');
         } else {
@@ -246,7 +246,7 @@ export const leaveBattle = (req, res) =>
 // POST /battle/:id/attack body = { playerId, moveId }
 // The attacker is the player's active pokemon, the defender is the opponent's.
 export const attackPokemon = (req, res) =>
-    withBattle(req, res, 'Error attacking Pokemon:', async (battle, playerId) => {
+    withBattle(req, res, 'Error attacking Pokemon:', async (battle, playerId, res) => {
         console.log('attacking pokemon with move: ', req.body.moveId)
         const { moveId } = req.body;
         if (!isValidMoveId(moveId)) {
@@ -266,7 +266,7 @@ export const attackPokemon = (req, res) =>
 // POST /battle/:id/use-item body = { playerId, itemName, pokemonId? }
 // pokemonId defaults to the active pokemon.
 export const useItem = (req, res) =>
-    withBattle(req, res, 'Error using item:', async (battle, playerId) => {
+    withBattle(req, res, 'Error using item:', async (battle, playerId, res) => {
         const { itemName } = req.body;
         const hand = battle.players[playerId];
         const pokemonId = Number(req.body.pokemonId ?? hand.activePokemonId);
@@ -291,7 +291,7 @@ export const useItem = (req, res) =>
 // POST /battle/:id/replace-active body = { playerId, pokemonId }
 // Replacing a fainted pokemon happens right away; otherwise it's this turn's action.
 export const replaceActivePokemon = (req, res) =>
-    withBattle(req, res, 'Error replacing active Pokemon:', async (battle, playerId) => {
+    withBattle(req, res, 'Error replacing active Pokemon:', async (battle, playerId, res) => {
         const hand = battle.players[playerId];
         const pokemonId = Number(req.body.pokemonId);
         const target = findTeamPokemon(hand, pokemonId);
@@ -321,9 +321,26 @@ export const replaceActivePokemon = (req, res) =>
 
 // helpers
 
+// Stands in for `res` while a battle is being changed. It records the reply so it
+// can be sent once the battle is saved, rather than before.
+const deferredReply = () => ({
+    statusCode: 200,
+    body: undefined,
+    status(code) {
+        this.statusCode = code;
+        return this;
+    },
+    send(body) {
+        this.body = body;
+        return this;
+    },
+});
+
 // Looks up the battle and player, rejects anything that can't act right now,
 // then runs `handle` with the battle locked so actions are applied one at a time.
 // `statuses` lists the battle statuses the action is allowed in.
+// `handle(battle, playerId, res)` gets a deferred res: its reply is only sent after the
+// battle is saved, so a client never hears about a change that wasn't stored.
 const withBattle = async (req, res, logLabel, handle, statuses = ['active']) => {
     req.body ??= {};
     const { playerId } = req.body;
@@ -337,8 +354,10 @@ const withBattle = async (req, res, logLabel, handle, statuses = ['active']) => 
         return;
     }
 
+    const reply = deferredReply();
     try {
         await updateBattle(req.params.id, async (battle) => {
+            const res = reply;
             if (!battle.players[playerId]) {
                 res.status(403).send({ error: 'You are not in this battle.' });
                 return;
@@ -351,11 +370,14 @@ const withBattle = async (req, res, logLabel, handle, statuses = ['active']) => 
                 res.status(409).send({ error: statusErrors[battle.status] });
                 return;
             }
-            await handle(battle, playerId);
+            await handle(battle, playerId, res);
         });
     } catch (error) {
+        // Nothing recorded is sent: the change failed or wasn't saved
         sendError(res, error, logLabel);
+        return;
     }
+    res.status(reply.statusCode).send(reply.body);
 };
 
 const statusErrors = {
