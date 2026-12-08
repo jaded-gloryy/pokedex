@@ -6,10 +6,19 @@
   --font-mono: "DM Mono", ui-monospace, monospace;
   --font-pixel: "Silkscreen", "DM Mono", ui-monospace, monospace;
 
+  --color-ink: #15110e;
   --color-bark: #251c18;
+  --color-line: #3a2e25;
   --color-gold: #e0b04c;
   --color-cream: #efe3cb;
   --color-umber: #4a2c1f;
+  --color-sepia: #6b4a33;
+  --color-sand: #eadbc0;
+  --color-parchment: #f3e7cf;
+  --color-platform: #c9a878;
+  --color-brick: #a8442a;
+  --color-leaf: #8fb04a;
+  --color-muted: #b9a88e;
 }
 
 html,
