@@ -1,33 +1,64 @@
 import express from 'express';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import pokemonRouter from '../routes/pokemon.js';
 import movesRouter from '../routes/moves.js';
 import battleRouter from '../routes/battle.js';
+import { query } from '../db.js';
+import { addPokemon, getAllPokemon } from '../store.js';
+import { clearBattles } from '../battleStore.js';
+
+// Tests always use the test database, never the one the dev server uses.
+// db.js connects lazily, so setting this after the imports above still works.
+process.env.DATABASE_URL =
+    process.env.TEST_DATABASE_URL || 'postgres://pokedex:pokedex@localhost:5432/pokemon_db_test';
+
+// Creates the tables once per test file. init.sql is safe to run again.
+let schemaReady;
+const ensureSchema = () => {
+    schemaReady ??= readFile(new URL('../init.sql', import.meta.url), 'utf8').then((sql) => query(sql));
+    return schemaReady;
+};
+
+// Fills in the fields a seed can leave out, e.g. { id, name }.
+const seedPokemon = (pokemon) =>
+    addPokemon({
+        imageUrl: null,
+        stats: {},
+        types: [],
+        moves: [],
+        learnedMoves: [],
+        ...pokemon,
+    });
+
+// Adds a player and returns their id. Pass `id` for a fixed one (it's reused if it exists).
+export const addPlayer = async (name, id = null) => {
+    await ensureSchema();
+    const { rows } = await query(
+        `INSERT INTO players (id, name) VALUES (coalesce($1::uuid, gen_random_uuid()), $2)
+         ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
+         RETURNING id`,
+        [id, name]
+    );
+    return rows[0].id;
+};
 
 // Builds the same app as index.js, but listens on a random free port
 // so tests never collide with a dev server running on 3000.
-// The pokedex is saved to a fresh temp file, never the real data.json.
-// Pass `seed` to start with existing file contents (a string or an object).
+// Every server starts with empty tables (the seeded player stays).
+// Pass `seed` ({ pokemon: [...] }) to start with pokemon in the pokedex.
 export const startServer = async ({ seed } = {}) => {
-    const dataDir = await mkdtemp(join(tmpdir(), 'pokedex-test-'));
-    const dataFile = join(dataDir, 'data.json');
-    if (seed !== undefined) {
-        await writeFile(dataFile, typeof seed === 'string' ? seed : JSON.stringify(seed));
+    await ensureSchema();
+    await query('TRUNCATE owned_pokemon, pokemon, battles');
+    clearBattles();
+    for (const pokemon of seed?.pokemon ?? []) {
+        await seedPokemon(pokemon);
     }
-    process.env.POKEDEX_DATA_FILE = dataFile;
 
     const server = await listen();
     return {
         ...server,
-        dataFile,
-        readData: async () => JSON.parse(await readFile(dataFile, 'utf8')),
-        close: async () => {
-            await server.close();
-            delete process.env.POKEDEX_DATA_FILE;
-            await rm(dataDir, { recursive: true, force: true });
-        },
+        // The pokedex as saved in the database
+        readData: async () => ({ pokemon: await getAllPokemon() }),
     };
 };
 
