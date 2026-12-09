@@ -1,9 +1,11 @@
+import { Link } from "react-router";
 import type { battle } from "~/types";
 
 type battleResultProps = {
     battle: battle;
     playerId: string;
     onPlayAgain: () => void;
+    homeHref: string;
 }
 
 const headline = (battle: battle, playerId: string) => {
@@ -23,7 +25,7 @@ const detail = (battle: battle, playerId: string) => {
 };
 
 // Shown in place of the actions once the battle is over.
-const BattleResult = ({ battle, playerId, onPlayAgain }: battleResultProps) => (
+const BattleResult = ({ battle, playerId, onPlayAgain, homeHref }: battleResultProps) => (
     <section
         aria-live="polite"
         className="flex flex-col items-center gap-4 rounded-[20px] border border-line bg-bark p-8 text-center"
@@ -38,12 +40,12 @@ const BattleResult = ({ battle, playerId, onPlayAgain }: battleResultProps) => (
             >
                 Battle again
             </button>
-            <a
-                href="/"
+            <Link
+                to={homeHref}
                 className="inline-flex min-h-12 items-center rounded-full border border-line px-7 font-mono text-sm font-medium uppercase tracking-[0.1em] text-cream no-underline"
             >
                 Home
-            </a>
+            </Link>
         </div>
     </section>
 );

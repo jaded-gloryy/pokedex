@@ -144,6 +144,9 @@ describe('pokedex persistence', () => {
         server = await startServer({ seed: { pokemon: [savedBulbasaur] } });
         const ash = await addPlayer('test-ash');
         const gary = await addPlayer('test-gary');
+        // Battle teams come from each player's own pokedex
+        await addPokemon(savedBulbasaur, ash);
+        await addPokemon(savedBulbasaur, gary);
         const created = await call(server.baseUrl, 'POST', '/battle', { playerIds: [ash, gary] });
         assert.equal(created.status, 201);
 

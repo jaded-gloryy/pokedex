@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import * as api from "~/api";
-import { usePlayer } from "~/hooks/usePlayer";
+import { useRoutePlayer } from "~/hooks/usePlayer";
 import type { battle, battleEvent, battlePokemon, hand, move, pokemon } from "~/types";
-import BattleHeader from "~/components/battle/battleHeader";
+import PageHeader from "~/components/pageHeader";
+import Screen from "~/components/screen";
 import Battlefield from "~/components/battle/battlefield";
 import BattlerSlot from "~/components/battle/battlerSlot";
 import ActionPrompt from "~/components/battle/actionPrompt";
@@ -11,7 +12,6 @@ import MoveGrid from "~/components/battle/moveGrid";
 import SwitchPrompt from "~/components/battle/switchPrompt";
 import TeamPicker from "~/components/battle/teamPicker";
 import BattleResult from "~/components/battle/battleResult";
-import PlayerSetup from "~/components/battle/playerSetup";
 
 export function meta() {
     return [{ title: "Battle!" }];
@@ -34,7 +34,8 @@ const describeEvent = (event: battleEvent, playerId: string, battle: battle): st
 };
 
 export default function BattleView() {
-    const { player, loading: playerLoading, signUp } = usePlayer();
+    const { playerId, player } = useRoutePlayer();
+    const home = `/${playerId}`;
     const [searchParams, setSearchParams] = useSearchParams();
     const battleId = searchParams.get("id");
 
@@ -80,33 +81,29 @@ export default function BattleView() {
     // The pokedex is only needed while picking a team.
     useEffect(() => {
         if (battle?.status !== "waiting" || pokedex) return;
-        run(async () => setPokedex(await api.getPokedex()));
-    }, [battle?.status, pokedex, run]);
+        run(async () => setPokedex(await api.getPokedex(playerId)));
+    }, [battle?.status, pokedex, run, playerId]);
 
     const newBattle = () =>
         run(async () => {
             if (!player) return;
-            const created = await api.createComputerBattle(player.id);
+            let created = await api.createComputerBattle(player.id);
+            // Start from the saved team; it can still be changed before the battle starts
+            for (const pokemon of await api.getTeam(player.id)) {
+                created = await api.addToTeam(created.id, player.id, pokemon.id);
+            }
             setBattle(created);
             setMessages([]);
             setPokedex(null);
             setSearchParams({ id: created.id });
         });
 
-    if (playerLoading) return <Screen><p className="font-mono text-muted">Loading…</p></Screen>;
-    if (!player) {
-        return (
-            <Screen>
-                <BattleHeader />
-                <PlayerSetup onSubmit={signUp} />
-            </Screen>
-        );
-    }
+    if (!player) return <Screen><p className="font-mono text-muted">Loading…</p></Screen>;
 
     if (!battle) {
         return (
             <Screen>
-                <BattleHeader />
+                <PageHeader title="Battle!" back={{ label: "Home", to: home }} />
                 <section className="flex flex-col items-center gap-5 rounded-[20px] border border-line bg-bark p-10 text-center">
                     <p className="m-0 font-mono text-xs uppercase tracking-[0.16em] text-gold">Trainer {player.name}</p>
                     <h2 className="m-0 font-pixel text-3xl text-cream">Ready to battle the computer?</h2>
@@ -152,9 +149,9 @@ export default function BattleView() {
             });
         return (
             <Screen>
-                <BattleHeader title="Get ready" onRun={leave} runDisabled={busy} />
+                <PageHeader title="Get ready" back={{ label: "Run", onClick: leave, disabled: busy }} />
                 {pokedex ? (
-                    <TeamPicker pokedex={pokedex} teamIds={teamIds} onToggle={toggle} onStart={start} busy={busy} />
+                    <TeamPicker pokedex={pokedex} teamIds={teamIds} onToggle={toggle} onStart={start} busy={busy} encounterHref={`${home}/encounter`} />
                 ) : (
                     <p className="font-mono text-muted">Loading your pokedex…</p>
                 )}
@@ -185,7 +182,11 @@ export default function BattleView() {
 
     return (
         <Screen>
-            <BattleHeader turn={battle.turn} onRun={finished ? undefined : leave} runDisabled={busy} />
+            <PageHeader
+                title="Battle!"
+                back={finished ? { label: "Home", to: home } : { label: "Run", onClick: leave, disabled: busy }}
+                aside={`Turn ${battle.turn}`}
+            />
             <Battlefield>
                 {theirActive && <BattlerSlot pokemon={theirActive} side="opponent" />}
                 {myActive && <BattlerSlot pokemon={myActive} side="player" />}
@@ -198,7 +199,7 @@ export default function BattleView() {
                             <ActionPrompt messages={messages} />
                         </section>
                     )}
-                    <BattleResult battle={battle} playerId={player.id} onPlayAgain={newBattle} />
+                    <BattleResult battle={battle} playerId={player.id} onPlayAgain={newBattle} homeHref={home} />
                 </>
             ) : (
                 <section aria-label="Actions" className="flex flex-wrap gap-4">
@@ -221,12 +222,6 @@ export default function BattleView() {
         </Screen>
     );
 }
-
-const Screen = ({ children }: { children: React.ReactNode }) => (
-    <main className="min-h-screen bg-ink px-6 py-10 font-mono text-cream">
-        <div className="mx-auto flex max-w-[1000px] flex-col gap-6">{children}</div>
-    </main>
-);
 
 const ErrorText = ({ error }: { error: string | null }) =>
     error ? <p role="alert" className="m-0 font-mono text-sm text-[#e8836a]">{error}</p> : null;

@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import PokemonCard from "~/components/pokemonCard";
 import type { pokemon } from "~/types";
 
@@ -9,10 +10,11 @@ type teamPickerProps = {
     onToggle: (pokemon: pokemon) => void;
     onStart: () => void;
     busy?: boolean;
+    encounterHref: string;
 }
 
 // Before the battle: pick 1 to 6 pokemon from the pokedex. The first one picked leads.
-const TeamPicker = ({ pokedex, teamIds, onToggle, onStart, busy }: teamPickerProps) => {
+const TeamPicker = ({ pokedex, teamIds, onToggle, onStart, busy, encounterHref }: teamPickerProps) => {
     const full = teamIds.length >= MAX_TEAM_SIZE;
 
     if (pokedex.length === 0) {
@@ -20,7 +22,7 @@ const TeamPicker = ({ pokedex, teamIds, onToggle, onStart, busy }: teamPickerPro
             <section className="flex flex-col items-center gap-4 rounded-[20px] border border-line bg-bark p-10 text-center">
                 <h2 className="m-0 font-pixel text-2xl text-cream">Your pokedex is empty</h2>
                 <p className="m-0 font-mono text-sm text-muted">Catch some Pokémon first, then come back to battle.</p>
-                <a href="/" className="font-mono text-sm text-gold">Go to the pokedex</a>
+                <Link to={encounterHref} className="font-mono text-sm text-gold">Find one in the wild</Link>
             </section>
         );
     }

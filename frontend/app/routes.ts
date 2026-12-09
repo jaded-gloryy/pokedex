@@ -1,6 +1,9 @@
 import { type RouteConfig, route, index } from "@react-router/dev/routes";
 
 export default [
-    index("./routes/home.tsx"),
-    route("/battle", "./views/battle.tsx"),
+    index("./routes/welcome.tsx"),
+    route("/battle", "./routes/battleRedirect.tsx"),
+    route("/:playerId", "./routes/home.tsx"),
+    route("/:playerId/battle", "./views/battle.tsx"),
+    route("/:playerId/encounter", "./routes/encounter.tsx"),
 ] satisfies RouteConfig;

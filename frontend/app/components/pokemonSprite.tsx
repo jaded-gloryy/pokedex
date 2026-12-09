@@ -9,8 +9,8 @@ type pokemonSpriteProps = {
 
 const sizes = {
     sm: { box: 'size-16', platform: 'w-20 h-3 -mt-1' },
-    md: { box: 'size-44', platform: 'w-56 h-7 -mt-2.5' },
-    lg: { box: 'size-60', platform: 'w-72 h-8 -mt-3' },
+    md: { box: 'size-44', platform: 'w-56 h-7 -mt-6' },
+    lg: { box: 'size-60', platform: 'w-72 h-8 -mt-9' },
 };
 
 export const PokemonSprite = ({ name, imageUrl, size = 'md', platform = false, fainted = false }: pokemonSpriteProps) => {

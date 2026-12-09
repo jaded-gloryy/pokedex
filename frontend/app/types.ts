@@ -31,6 +31,7 @@ export type pokemon = {
 export type player = {
     id: string;
     name: string;
+    team: number[];   // saved team, pokemon ids from their pokedex, leader first
     createdAt: string;
 }
 
