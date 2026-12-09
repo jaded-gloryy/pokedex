@@ -27,7 +27,7 @@ const TeamSection = ({ team, onRemove, busy }: teamSectionProps) => {
                             pokemon={pokemon}
                             onClick={() => onRemove(pokemon)}
                             disabled={busy}
-                            detail={i === 0 ? "Leads your team" : pokemon.types.map((t) => t.name).join(" / ")}
+                            detail={i === 0 ? "Leads your team" : undefined}
                         />
                     </li>
                 ))}

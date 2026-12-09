@@ -23,6 +23,7 @@ const BattlerSlot = ({ pokemon, side }: battlerSlotProps) => {
                 level={pokemon.level ?? DEFAULT_LEVEL}
                 showNumbers={isPlayer}
                 status={pokemon.status}
+                types={pokemon.types}
             />
         </div>
     );

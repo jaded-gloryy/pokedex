@@ -19,6 +19,27 @@
   --color-brick: #a8442a;
   --color-leaf: #8fb04a;
   --color-muted: #b9a88e;
+
+  /* Type tags: Battle Lab's type colours, toned down and warmed to sit on parchment and bark.
+     Each is paired with ink or cream text in components/typeTag.tsx, whichever reads at 4.5:1 or more. */
+  --color-type-normal: #9a8f74;
+  --color-type-fire: #cc6a40;
+  --color-type-water: #5288c0;
+  --color-type-grass: #6f9a42;
+  --color-type-electric: #d9b03c;
+  --color-type-ice: #6fb3bf;
+  --color-type-fighting: #a3472f;
+  --color-type-poison: #7e4f93;
+  --color-type-ground: #b8935a;
+  --color-type-flying: #8590c0;
+  --color-type-psychic: #c9617f;
+  --color-type-bug: #8c9a3a;
+  --color-type-rock: #9a8350;
+  --color-type-ghost: #5e4f8c;
+  --color-type-dragon: #5a4fb0;
+  --color-type-dark: #4a3a32;
+  --color-type-steel: #8a93a3;
+  --color-type-fairy: #c98bb0;
 }
 
 html,

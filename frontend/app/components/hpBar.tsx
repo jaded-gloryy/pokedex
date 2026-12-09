@@ -1,4 +1,5 @@
 import React from "react";
+import { TypeTags, type typeLike } from "~/components/typeTag";
 import type { pokemonStatus } from "~/types";
 
 type hpBarProps = {
@@ -9,6 +10,7 @@ type hpBarProps = {
     // The opponent's exact HP is hidden, like in the games
     showNumbers?: boolean;
     status?: pokemonStatus;
+    types?: typeLike[];
 }
 
 const statusBadges = {
@@ -21,7 +23,7 @@ const statusBadges = {
 const barColor = (percentage: number) =>
     percentage > 50 ? "bg-leaf" : percentage > 20 ? "bg-gold" : "bg-brick";
 
-const HpBar = ({ name, currentHp, maxHp, level, showNumbers = true, status = null }: hpBarProps) => {
+const HpBar = ({ name, currentHp, maxHp, level, showNumbers = true, status = null, types = [] }: hpBarProps) => {
     // Keep the fill inside the track even if hp goes below 0 or above maxHp
     const hpPercentage = maxHp > 0 ? Math.min(100, Math.max(0, (currentHp / maxHp) * 100)) : 0;
 
@@ -42,6 +44,8 @@ const HpBar = ({ name, currentHp, maxHp, level, showNumbers = true, status = nul
                 </div>
                 {level !== undefined && <span className="text-sm text-muted">Lv {level}</span>}
             </div>
+
+            <TypeTags types={types} className="-mt-1" />
 
             <div className="flex items-center gap-3">
                 <span className="text-xs font-medium text-gold">HP</span>

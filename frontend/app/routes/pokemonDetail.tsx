@@ -4,6 +4,7 @@ import { ApiError, forgetMove, getOwnedPokemon, learnMove } from "~/api";
 import FramedPanel from "~/components/framedPanel";
 import PageHeader from "~/components/pageHeader";
 import PokemonSprite from "~/components/pokemonSprite";
+import TypeTag, { TypeTags } from "~/components/typeTag";
 import Screen from "~/components/screen";
 import { useMoveDetails } from "~/hooks/useMoveDetails";
 import { useRoutePlayer } from "~/hooks/usePlayer";
@@ -17,12 +18,10 @@ const MAX_MOVES = 4;
 
 const moveLabel = (name: string) => name.replace(/-/g, " ");
 
-// "Fire · 40 power · 25 PP", from PokeAPI once it's loaded.
+// "40 power · 25 PP", from PokeAPI once it's loaded. The type shows as a tag beside it.
 const moveFacts = (details?: move) => {
     if (!details) return "";
-    // /moves sends the type as { name, url }
-    const type = details.type as unknown as string | { name: string } | undefined;
-    const parts = [typeof type === "string" ? type : type?.name, details.power ? `${details.power} power` : "status", details.pp ? `${details.pp} PP` : null];
+    const parts = [details.power ? `${details.power} power` : "status", details.pp ? `${details.pp} PP` : null];
     return parts.filter(Boolean).join(" · ");
 };
 
@@ -134,9 +133,10 @@ export default function PokemonDetail() {
                 </FramedPanel>
                 <div className="flex flex-[1_1_280px] flex-col gap-3">
                     <h2 className="m-0 font-pixel text-4xl font-bold uppercase text-cream">{pokemon.name}</h2>
-                    <p className="m-0 font-mono text-sm uppercase tracking-[0.1em] text-muted">
-                        Level {pokemon.level} · {pokemon.types.map((t) => t.name).join(" / ")}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <p className="m-0 font-mono text-sm uppercase tracking-[0.1em] text-muted">Level {pokemon.level}</p>
+                        <TypeTags types={pokemon.types} />
+                    </div>
                     <XpBar pokemon={pokemon} />
                     <p className="m-0 font-mono text-xs text-muted">Win battles to earn XP. Every Pokémon that faced a fainted foe shares its XP.</p>
                 </div>
@@ -158,7 +158,10 @@ export default function PokemonDetail() {
                         <li key={name} className="flex items-center justify-between gap-3 rounded-xl border-3 border-umber bg-sand px-4 py-3 text-umber">
                             <span className="flex flex-col">
                                 <span className="font-pixel text-lg font-bold uppercase">{moveLabel(name)}</span>
-                                <span className="font-mono text-xs text-sepia">{moveFacts(details[name])}</span>
+                                <span className="flex items-center gap-2">
+                                    <TypeTag type={details[name]?.type} />
+                                    <span className="font-mono text-xs text-sepia">{moveFacts(details[name])}</span>
+                                </span>
                             </span>
                             <button
                                 type="button"
@@ -186,7 +189,10 @@ export default function PokemonDetail() {
                             >
                                 <span className="flex flex-col">
                                     <span className="font-pixel text-lg font-bold uppercase text-cream">{moveLabel(m.name)}</span>
-                                    <span className="font-mono text-xs text-muted">Lv {m.level} · {moveFacts(details[m.name])}</span>
+                                    <span className="flex items-center gap-2">
+                                        <TypeTag type={details[m.name]?.type} />
+                                        <span className="font-mono text-xs text-muted">Lv {m.level}{details[m.name] ? ` · ${moveFacts(details[m.name])}` : ""}</span>
+                                    </span>
                                 </span>
                                 <button
                                     type="button"

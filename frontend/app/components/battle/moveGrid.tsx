@@ -34,7 +34,8 @@ const MoveGrid = ({ pokemon, onSelect, disabled }: moveGridProps) => {
             {moves.map((move) => (
                 <MoveButton
                     key={move.name}
-                    move={move}
+                    // Learned moves only carry a name in computer battles; the type comes from /moves
+                    move={{ ...move, type: move.type ?? details[move.name]?.type }}
                     maxPp={details[move.name]?.pp}
                     ppLeft={pokemon.pp?.[move.name]}
                     onClick={() => onSelect(move.name)}
