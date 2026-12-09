@@ -56,6 +56,15 @@ describe('/pokemon routes', () => {
                 ],
                 moves: [{ name: 'tackle', url: 'https://pokeapi.co/api/v2/move/tackle/' }],
                 learnedMoves: [{ name: 'tackle', url: 'https://pokeapi.co/api/v2/move/tackle/' }],
+                // The fixture has no level-up data, base experience or species
+                levelUpMoves: [],
+                baseExperience: null,
+                growthRate: null,
+                level: 50,
+                xp: 125000,
+                levelXp: 125000,
+                nextLevelXp: 132651,
+                learnableMoves: [],
             });
         });
 
