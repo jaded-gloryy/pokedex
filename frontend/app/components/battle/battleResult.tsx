@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import type { battle } from "~/types";
+import type { battle, xpGain } from "~/types";
 
 type battleResultProps = {
     battle: battle;
@@ -24,6 +24,29 @@ const detail = (battle: battle, playerId: string) => {
     return battle.winnerId === playerId ? "Every opposing Pokémon fainted." : "All your Pokémon fainted.";
 };
 
+const moveList = (names: string[]) => names.map((n) => n.replace(/-/g, " ")).join(", ");
+
+// One pokemon's xp, level up and moves from the battle.
+const GainRow = ({ gain, href }: { gain: xpGain; href: string }) => (
+    <li className="flex flex-col gap-1 rounded-xl border border-line px-4 py-3 text-left">
+        <span className="font-mono text-sm text-cream">
+            <span className="font-pixel uppercase">{gain.name}</span> gained {gain.gained.toLocaleString()} XP
+            {gain.level > gain.previousLevel && (
+                <span className="text-gold"> · grew to level {gain.level}!</span>
+            )}
+        </span>
+        {gain.learned.length > 0 && (
+            <span className="font-mono text-xs text-muted">Learned {moveList(gain.learned)}.</span>
+        )}
+        {gain.newMoves.length > 0 && (
+            <span className="font-mono text-xs text-muted">
+                Wants to learn {moveList(gain.newMoves)}.{" "}
+                <Link to={href} className="text-gold">Choose a move to forget</Link>
+            </span>
+        )}
+    </li>
+);
+
 // Shown in place of the actions once the battle is over.
 const BattleResult = ({ battle, playerId, onPlayAgain, homeHref }: battleResultProps) => (
     <section
@@ -32,6 +55,13 @@ const BattleResult = ({ battle, playerId, onPlayAgain, homeHref }: battleResultP
     >
         <h2 className="m-0 font-pixel text-4xl text-cream">{headline(battle, playerId)}</h2>
         <p className="m-0 font-mono text-sm text-muted">{detail(battle, playerId)}</p>
+        {(battle.xpGains?.[playerId]?.length ?? 0) > 0 && (
+            <ul aria-label="Experience" className="m-0 flex w-full max-w-md list-none flex-col gap-2 p-0">
+                {battle.xpGains![playerId].map((gain) => (
+                    <GainRow key={gain.pokemonId} gain={gain} href={`${homeHref}/pokemon/${gain.pokemonId}`} />
+                ))}
+            </ul>
+        )}
         <div className="flex flex-wrap justify-center gap-3">
             <button
                 type="button"

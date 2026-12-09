@@ -12,6 +12,9 @@ import { GAME_TITLE } from "~/config";
 import { forgetStoredPlayer, useRoutePlayer } from "~/hooks/usePlayer";
 import type { pokemon } from "~/types";
 
+// Starters begin at level 5, as in the games.
+const STARTER_LEVEL = 5;
+
 export function meta() {
     return [{ title: GAME_TITLE }];
 }
@@ -86,7 +89,7 @@ export default function Home() {
         setBusy(true);
         setError(null);
         try {
-            const starter = await catchPokemon(playerId, id);
+            const starter = await catchPokemon(playerId, id, STARTER_LEVEL);
             setTeam(await addTeamMember(playerId, starter.id));
             setPokedex([starter]);
         } catch (err) {
@@ -160,6 +163,7 @@ export default function Home() {
                 onToggle={toggleTeam}
                 busy={busy}
                 encounterHref={`/${playerId}/encounter`}
+                detailsHref={(pokemon) => `/${playerId}/pokemon/${pokemon.id}`}
             />}
         </Screen>
     );

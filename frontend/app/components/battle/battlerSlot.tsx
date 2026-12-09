@@ -2,8 +2,8 @@ import HpBar from "~/components/hpBar";
 import PokemonSprite from "~/components/pokemonSprite";
 import type { battlePokemon } from "~/types";
 
-// Every battler uses level 50 stats on the server.
-const BATTLE_LEVEL = 50;
+// Battlers from before levels existed fought at level 50.
+const DEFAULT_LEVEL = 50;
 
 type battlerSlotProps = {
     pokemon: battlePokemon;
@@ -20,7 +20,7 @@ const BattlerSlot = ({ pokemon, side }: battlerSlotProps) => {
                 name={pokemon.name}
                 currentHp={pokemon.currentHp}
                 maxHp={pokemon.maxHp}
-                level={BATTLE_LEVEL}
+                level={pokemon.level ?? DEFAULT_LEVEL}
                 showNumbers={isPlayer}
                 status={pokemon.status}
             />
