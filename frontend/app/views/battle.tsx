@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import * as api from "~/api";
 import { useRoutePlayer } from "~/hooks/usePlayer";
-import type { battle, battleEvent, battlePokemon, hand, move, pokemon } from "~/types";
+import type { battle, battleEvent, battlePokemon, hand, pokemon } from "~/types";
 import PageHeader from "~/components/pageHeader";
 import Screen from "~/components/screen";
 import Battlefield from "~/components/battle/battlefield";
@@ -10,6 +10,8 @@ import BattlerSlot from "~/components/battle/battlerSlot";
 import ActionPrompt from "~/components/battle/actionPrompt";
 import MoveGrid from "~/components/battle/moveGrid";
 import SwitchPrompt from "~/components/battle/switchPrompt";
+import BagPanel, { itemLabel } from "~/components/battle/bagPanel";
+import ActionTabs, { type actionTab } from "~/components/battle/actionTabs";
 import TeamPicker from "~/components/battle/teamPicker";
 import BattleResult from "~/components/battle/battleResult";
 
@@ -30,6 +32,10 @@ const describeEvent = (event: battleEvent, playerId: string, battle: battle): st
     }
     if (event.action === "pass") return mine ? "You had nothing to do." : "The foe had nothing to do.";
     if (event.action === "forfeit") return null;
+    if (event.action === "item") {
+        const used = `${mine ? "You" : "The foe"} used a ${itemLabel(String(event.details.itemName))}.`;
+        return event.details.message ? `${used} ${event.details.message}` : used;
+    }
     return event.details.message ?? null;
 };
 
@@ -44,6 +50,7 @@ export default function BattleView() {
     const [messages, setMessages] = useState<string[]>([]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [tab, setTab] = useState<actionTab>("fight");
 
     // Runs a request, keeping the controls disabled while it's in flight.
     const run = useCallback(async (work: () => Promise<void>) => {
@@ -163,6 +170,7 @@ export default function BattleView() {
     const playTurn = (request: () => Promise<api.turnResultLike>) =>
         run(async () => {
             const result = await request();
+            setTab("fight");
             if ("events" in result) {
                 setBattle(result.battle);
                 setMessages(
@@ -175,7 +183,9 @@ export default function BattleView() {
             }
         });
 
-    const chooseMove = (move: move) => playTurn(() => api.attack(battle.id, player.id, move.name));
+    const chooseMove = (moveName: string) => playTurn(() => api.attack(battle.id, player.id, moveName));
+    const useBagItem = (itemName: string) => playTurn(() => api.spendItem(battle.id, player.id, itemName));
+    const canSwitch = me.team.some((p) => !p.fainted && p.id !== me.activePokemonId);
     const replace = (pokemon: battlePokemon) => playTurn(() => api.switchPokemon(battle.id, player.id, pokemon.id));
 
     const finished = battle.status === "finished";
@@ -211,11 +221,30 @@ export default function BattleView() {
                                 : `What will ${myActive?.name ?? "your Pokémon"} do?`
                         }
                     />
-                    {me.mustSwitch ? (
-                        <SwitchPrompt team={me.team} onSelect={replace} disabled={busy} />
-                    ) : (
-                        <MoveGrid moves={myActive?.learnedMoves ?? []} onSelect={chooseMove} disabled={busy} />
-                    )}
+                    <div className="flex flex-[1_1_420px] flex-col gap-3">
+                        {me.mustSwitch ? (
+                            <SwitchPrompt team={me.team} onSelect={replace} disabled={busy} activeId={me.activePokemonId} />
+                        ) : (
+                            <>
+                                <ActionTabs active={tab} onChange={setTab} disabledTabs={canSwitch ? [] : ["switch"]} />
+                                {tab === "fight" && myActive && (
+                                    <MoveGrid pokemon={myActive} onSelect={chooseMove} disabled={busy} />
+                                )}
+                                {tab === "bag" && (
+                                    <BagPanel items={me.items ?? []} target={myActive} onUse={useBagItem} disabled={busy} />
+                                )}
+                                {tab === "switch" && (
+                                    <SwitchPrompt
+                                        team={me.team}
+                                        onSelect={replace}
+                                        disabled={busy}
+                                        activeId={me.activePokemonId}
+                                        title="Switching uses your turn"
+                                    />
+                                )}
+                            </>
+                        )}
+                    </div>
                 </section>
             )}
             <ErrorText error={error} />

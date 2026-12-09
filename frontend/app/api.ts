@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "~/config";
-import type { battle, player, pokemon, turnResult } from "~/types";
+import type { battle, move, player, pokemon, turnResult } from "~/types";
 
 // An error response from the server, with its status and message.
 export class ApiError extends Error {
@@ -30,6 +30,9 @@ export const getPlayer = (id: string) => request<player>("GET", `/players/${id}`
 export const renamePlayer = (id: string, name: string) => request<player>("PATCH", `/players/${id}`, { name });
 export const deletePlayer = (id: string) => request<void>("DELETE", `/players/${id}`);
 
+// Moves, as PokeAPI describes them (cached by the server)
+export const getMove = (idOrName: string) => request<move>("GET", `/moves/${encodeURIComponent(idOrName)}`);
+
 // A player's own pokedex. `search` matches part of a name.
 export const getPokedex = (playerId: string, search?: string) =>
     request<pokemon[]>(
@@ -45,8 +48,18 @@ export const removeTeamMember = (playerId: string, pokemonId: number) =>
     request<pokemon[]>("DELETE", `/players/${playerId}/team/${pokemonId}`);
 
 // Battles. Every call passes the viewer's id so the server shows their hidden team.
+// What every trainer brings to a battle against the computer.
+export const STARTING_ITEMS = [
+    { name: "potion", quantity: 3 },
+    { name: "super-potion", quantity: 1 },
+];
+
 export const createComputerBattle = (playerId: string) =>
-    request<battle>("POST", "/battle", { playerIds: [playerId], opponent: "computer" });
+    request<battle>("POST", "/battle", {
+        playerIds: [playerId],
+        opponent: "computer",
+        items: { [playerId]: STARTING_ITEMS },
+    });
 
 export const getBattle = (battleId: string, playerId: string) =>
     request<battle>("GET", `/battle/${battleId}?playerId=${encodeURIComponent(playerId)}`);
@@ -66,6 +79,10 @@ export const attack = (battleId: string, playerId: string, moveId: string) =>
 // Replacing a fainted pokemon happens right away; otherwise switching uses up the turn.
 export const switchPokemon = (battleId: string, playerId: string, pokemonId: number) =>
     request<turnResultLike>("POST", `/battle/${battleId}/replace-active`, { playerId, pokemonId });
+
+// Healing uses up the turn. pokemonId defaults to the active pokemon.
+export const spendItem = (battleId: string, playerId: string, itemName: string, pokemonId?: number) =>
+    request<turnResultLike>("POST", `/battle/${battleId}/use-item`, { playerId, itemName, pokemonId });
 
 export const leaveBattle = (battleId: string, playerId: string) =>
     request<battle>("POST", `/battle/${battleId}/leave`, { playerId });

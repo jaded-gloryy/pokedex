@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { addTeamMember, getPokedex, getTeam, removeTeamMember } from "~/api";
+import { addTeamMember, catchPokemon, getPokedex, getTeam, removeTeamMember } from "~/api";
+import StarterPicker from "~/components/home/starterPicker";
 import PokedexSection from "~/components/home/pokedexSection";
 import TeamSection, { MAX_TEAM_SIZE } from "~/components/home/teamSection";
 import FramedPanel from "~/components/framedPanel";
@@ -80,6 +81,21 @@ export default function Home() {
         navigate("/");
     };
 
+    // A new trainer's first pokemon: it's caught and put at the front of the team.
+    const pickStarter = async (id: number) => {
+        setBusy(true);
+        setError(null);
+        try {
+            const starter = await catchPokemon(playerId, id);
+            setTeam(await addTeamMember(playerId, starter.id));
+            setPokedex([starter]);
+        } catch (err) {
+            showError(err, "Couldn't pick your starter.");
+        } finally {
+            setBusy(false);
+        }
+    };
+
     // The newest catch is the one on display
     const featured = pokedex?.at(-1);
 
@@ -128,9 +144,13 @@ export default function Home() {
 
             {error && <p role="alert" className="m-0 font-mono text-sm text-[#e8836a]">{error}</p>}
 
-            <TeamSection team={team} onRemove={toggleTeam} busy={busy} />
+            {pokedex?.length === 0 ? (
+                <StarterPicker onPick={pickStarter} busy={busy} />
+            ) : (
+                <TeamSection team={team} onRemove={toggleTeam} busy={busy} />
+            )}
 
-            <PokedexSection
+            {pokedex?.length !== 0 && <PokedexSection
                 results={search.trim() ? matches : pokedex}
                 total={pokedex?.length ?? null}
                 search={search}
@@ -140,7 +160,7 @@ export default function Home() {
                 onToggle={toggleTeam}
                 busy={busy}
                 encounterHref={`/${playerId}/encounter`}
-            />
+            />}
         </Screen>
     );
 }
