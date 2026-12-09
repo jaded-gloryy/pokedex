@@ -11,12 +11,14 @@ type actionTabsProps = {
     onChange: (tab: actionTab) => void;
     // e.g. no other pokemon to switch to
     disabledTabs?: actionTab[];
+    // e.g. no bag in online battles
+    hiddenTabs?: actionTab[];
 }
 
 // Picks what the player does this turn: attack, use an item, or switch pokemon.
-const ActionTabs = ({ active, onChange, disabledTabs = [] }: actionTabsProps) => (
+const ActionTabs = ({ active, onChange, disabledTabs = [], hiddenTabs = [] }: actionTabsProps) => (
     <div role="tablist" aria-label="Choose an action" className="flex w-full gap-1 rounded-full border border-line p-1">
-        {tabs.map((tab) => (
+        {tabs.filter((tab) => !hiddenTabs.includes(tab.id)).map((tab) => (
             <button
                 key={tab.id}
                 type="button"

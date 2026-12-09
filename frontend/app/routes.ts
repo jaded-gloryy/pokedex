@@ -6,4 +6,5 @@ export default [
     route("/:playerId", "./routes/home.tsx"),
     route("/:playerId/battle", "./views/battle.tsx"),
     route("/:playerId/encounter", "./routes/encounter.tsx"),
+    route("/:playerId/online", "./routes/online.tsx"),
 ] satisfies RouteConfig;

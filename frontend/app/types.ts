@@ -6,6 +6,7 @@ export type move = namedResource & {
     power?: number;
     pp?: number;
     type?: string;
+    damageClass?: string | null;   // physical, special or status
 }
 
 export type stats = {
@@ -45,6 +46,7 @@ export type battlePokemon = pokemon & {
     fainted: boolean;
     status: pokemonStatus;
     pp?: { [moveName: string]: number };   // PP left for moves used so far; others have full PP
+    level?: number;   // online battles can have other levels; computer battles are at 50
 }
 
 // One side of a battle as the server shows it to the viewer. The opponent's team

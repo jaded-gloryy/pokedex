@@ -120,10 +120,11 @@ export default function Home() {
                     </div>
                     <h1 className="m-0 font-pixel text-5xl leading-none font-bold tracking-wide text-cream sm:text-7xl">{GAME_TITLE}</h1>
                     <p className="m-0 max-w-[440px] font-mono text-sm leading-relaxed uppercase tracking-[0.06em] text-muted">
-                        Battle computer trainers. Catch wild Pokémon. Build your team.
+                        Battle computer trainers and friends online. Catch wild Pokémon. Build your team.
                     </p>
                     <div className="mt-4 flex flex-wrap gap-4">
                         <PillAction to={`/${playerId}/battle`} icon="arrows">Start battle</PillAction>
+                        <PillAction to={`/${playerId}/online`} icon="arrows" variant="outline">Online battle</PillAction>
                         <PillAction to={`/${playerId}/encounter`} icon="search" variant="outline">Wild encounter</PillAction>
                     </div>
                 </div>
