@@ -13,11 +13,13 @@ type pokedexSectionProps = {
     onToggle: (pokemon: pokemon) => void;
     busy?: boolean;
     encounterHref: string;
+    // Each pokemon's page, for its level and moves
+    detailsHref: (pokemon: pokemon) => string;
 }
 
 // Every pokemon the player has caught, searchable by name. Clicking one adds it to or
-// takes it off the team.
-const PokedexSection = ({ results, total, search, onSearch, teamIds, teamFull, onToggle, busy, encounterHref }: pokedexSectionProps) => (
+// takes it off the team; the link under it opens its level and moves.
+const PokedexSection = ({ results, total, search, onSearch, teamIds, teamFull, onToggle, busy, encounterHref, detailsHref }: pokedexSectionProps) => (
     <section aria-labelledby="pokedex-h" className="flex flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="flex flex-col gap-1">
@@ -55,7 +57,7 @@ const PokedexSection = ({ results, total, search, onSearch, teamIds, teamFull, o
             {results?.map((pokemon) => {
                 const onTeam = teamIds.includes(pokemon.id);
                 return (
-                    <li key={pokemon.id}>
+                    <li key={pokemon.id} className="flex flex-col gap-2">
                         <PokemonCard
                             pokemon={pokemon}
                             selected={onTeam}
@@ -63,6 +65,17 @@ const PokedexSection = ({ results, total, search, onSearch, teamIds, teamFull, o
                             disabled={busy || (!onTeam && teamFull)}
                             detail={onTeam ? "On your team" : undefined}
                         />
+                        <Link
+                            to={detailsHref(pokemon)}
+                            className="inline-flex min-h-11 items-center gap-2 self-start font-mono text-xs uppercase tracking-[0.1em] text-muted underline-offset-4 hover:text-cream hover:underline"
+                        >
+                            Moves &amp; XP
+                            {(pokemon.learnableMoves?.length ?? 0) > 0 && (
+                                <span className="rounded-full bg-gold px-2 py-0.5 text-[11px] text-ink">
+                                    {pokemon.learnableMoves!.length} new
+                                </span>
+                            )}
+                        </Link>
                     </li>
                 );
             })}

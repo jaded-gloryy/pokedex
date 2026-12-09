@@ -1,4 +1,5 @@
 import { query, transaction } from './db.js';
+import { STARTER_LEVEL, effectiveXp, learnableMoves, xpForLevel, MAX_LEVEL } from './leveling.js';
 
 // Until there are player accounts, every request uses this player's pokedex.
 // Both players are seeded by init.sql.
@@ -25,15 +26,29 @@ const toSpecies = (row) => ({
     stats: row.stats,
     types: row.types.map(named('type')),
     moves: row.moves.map(named('move')),
+    // null for rows cached before levels existed; getSpecies refreshes those
+    levelUpMoves: row.level_up_moves ?? null,
+    baseExperience: row.base_experience ?? null,
+    growthRate: row.growth_rate ?? null,
 });
 
-const toOwnedPokemon = (row) => ({
-    ...toSpecies(row),
-    learnedMoves: row.learned_moves.map(named('move')),
-});
+// xp is the pokemon's total experience. nextLevelXp is null at level 100.
+const toOwnedPokemon = (row) => {
+    const pokemon = {
+        ...toSpecies(row),
+        learnedMoves: row.learned_moves.map(named('move')),
+        level: row.level,
+        xp: row.xp,
+    };
+    pokemon.xp = effectiveXp(pokemon);
+    pokemon.levelXp = xpForLevel(pokemon.level, pokemon.growthRate ?? undefined);
+    pokemon.nextLevelXp = pokemon.level >= MAX_LEVEL ? null : xpForLevel(pokemon.level + 1, pokemon.growthRate ?? undefined);
+    pokemon.learnableMoves = learnableMoves(pokemon);
+    return pokemon;
+};
 
 const ownedSelect = `
-    SELECT p.*, o.learned_moves
+    SELECT p.*, o.learned_moves, o.level, o.xp
     FROM owned_pokemon o
     JOIN pokemon p ON p.id = o.pokemon_id
     WHERE o.player_id = $1`;
@@ -65,19 +80,33 @@ export const findCachedPokemon = async (id) => {
     return rows[0] ? toSpecies(rows[0]) : undefined;
 };
 
+const speciesParams = (pokemon) => [
+    pokemon.id,
+    pokemon.name,
+    pokemon.imageUrl,
+    pokemon.stats,
+    pokemon.types.map((t) => t.name),
+    pokemon.moves.map((m) => m.name),
+    pokemon.levelUpMoves ? JSON.stringify(pokemon.levelUpMoves) : null,
+    pokemon.baseExperience ?? null,
+    pokemon.growthRate ?? null,
+];
+
 const insertSpecies = (client, pokemon) =>
     client.query(
-        `INSERT INTO pokemon (id, name, image_url, stats, types, moves)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO pokemon (id, name, image_url, stats, types, moves, level_up_moves, base_experience, growth_rate)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (id) DO NOTHING`,
-        [
-            pokemon.id,
-            pokemon.name,
-            pokemon.imageUrl,
-            pokemon.stats,
-            pokemon.types.map((t) => t.name),
-            pokemon.moves.map((m) => m.name),
-        ]
+        speciesParams(pokemon)
+    );
+
+// Replaces a species row cached before levels existed with freshly fetched data.
+export const refreshCachedPokemon = (pokemon) =>
+    query(
+        `UPDATE pokemon SET name = $2, image_url = $3, stats = $4, types = $5, moves = $6,
+             level_up_moves = $7, base_experience = $8, growth_rate = $9
+         WHERE id = $1`,
+        speciesParams(pokemon)
     );
 
 // Saves species data fetched from PokeAPI so it's only fetched once.
@@ -89,11 +118,13 @@ export const cachePokemon = (pokemon) => insertSpecies({ query }, pokemon);
 export const addPokemon = (pokemon, playerId = DEFAULT_PLAYER_ID) =>
     transaction(async (client) => {
         await insertSpecies(client, pokemon);
+        const level = pokemon.level ?? STARTER_LEVEL;
         const { rowCount } = await client.query(
-            `INSERT INTO owned_pokemon (player_id, pokemon_id, learned_moves)
-             VALUES ($1, $2, $3)
+            `INSERT INTO owned_pokemon (player_id, pokemon_id, learned_moves, level, xp)
+             VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (player_id, pokemon_id) DO NOTHING`,
-            [playerId, pokemon.id, (pokemon.learnedMoves ?? []).map((m) => m.name)]
+            [playerId, pokemon.id, (pokemon.learnedMoves ?? []).map((m) => m.name), level,
+                xpForLevel(level, pokemon.growthRate ?? undefined)]
         );
         return rowCount === 1;
     });
@@ -108,6 +139,36 @@ export const removePokemon = (id, playerId = DEFAULT_PLAYER_ID) =>
         );
         await client.query('UPDATE players SET team = array_remove(team, $2::int) WHERE id = $1', [playerId, id]);
         return rowCount === 1;
+    });
+
+// Replaces the moves an owned pokemon knows. Returns false if the player doesn't own it.
+export const setLearnedMoves = async (playerId, pokemonId, moveNames) => {
+    const { rowCount } = await query(
+        'UPDATE owned_pokemon SET learned_moves = $3 WHERE player_id = $1 AND pokemon_id = $2',
+        [playerId, pokemonId, moveNames]
+    );
+    return rowCount === 1;
+};
+
+// Saves what a battle earned (see gainXp in leveling.js). Moves learned on level up are only
+// added if the pokemon still has a free slot and doesn't know them, since the player may have
+// changed its moves while the battle was on. A pokemon released mid-battle is skipped.
+export const saveXpGains = (playerId, gains) =>
+    transaction(async (client) => {
+        for (const gain of gains) {
+            await client.query(
+                'UPDATE owned_pokemon SET level = $3, xp = $4 WHERE player_id = $1 AND pokemon_id = $2',
+                [playerId, gain.pokemonId, gain.level, gain.xp]
+            );
+            for (const move of gain.learned) {
+                await client.query(
+                    `UPDATE owned_pokemon SET learned_moves = array_append(learned_moves, $3)
+                     WHERE player_id = $1 AND pokemon_id = $2
+                       AND cardinality(learned_moves) < 4 AND NOT ($3 = ANY(learned_moves))`,
+                    [playerId, gain.pokemonId, move]
+                );
+            }
+        }
     });
 
 // Teams
