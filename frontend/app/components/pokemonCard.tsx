@@ -1,12 +1,14 @@
 import React from 'react';
 import type { pokemon } from '~/types';
 import PokemonSprite from '~/components/pokemonSprite';
+import { TypeTags } from '~/components/typeTag';
 
 type pokemonCardProps = {
     pokemon: pokemon;
     selected?: boolean;
     onClick?: () => void;
     disabled?: boolean;
+    // Shown instead of the type tags, e.g. "Fainted"
     detail?: string;
 }
 
@@ -27,7 +29,9 @@ export const PokemonCard = ({ pokemon, selected = false, onClick, disabled, deta
                 <span className="font-pixel text-lg font-bold uppercase text-umber">{pokemon.name}</span>
                 {pokemon.level !== undefined && <span className="whitespace-nowrap font-mono text-xs text-sepia">Lv {pokemon.level}</span>}
             </span>
-            <span className="font-mono text-xs text-sepia">{detail ?? pokemon.types.map((t) => t.name).join(' / ')}</span>
+            {detail !== undefined
+                ? <span className="font-mono text-xs text-sepia">{detail}</span>
+                : <TypeTags types={pokemon.types} />}
         </div>
     </button>
 )

@@ -165,7 +165,7 @@ export default function OnlineBattle() {
                                     {tab === "fight" && (
                                         <div className="grid grid-cols-2 gap-3.5">
                                             {(myActive.moves ?? []).map((move, i) => (
-                                                <MoveButton key={move.name} move={{ name: move.name, url: "" }} onClick={() => online.chooseMove(i)} />
+                                                <MoveButton key={move.name} move={{ name: move.name, url: "", type: move.type }} onClick={() => online.chooseMove(i)} />
                                             ))}
                                         </div>
                                     )}

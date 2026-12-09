@@ -5,6 +5,7 @@ import FramedPanel from "~/components/framedPanel";
 import PageHeader from "~/components/pageHeader";
 import PillAction from "~/components/pillAction";
 import PokemonSprite from "~/components/pokemonSprite";
+import { TypeTags } from "~/components/typeTag";
 import Screen from "~/components/screen";
 import { useRoutePlayer } from "~/hooks/usePlayer";
 import type { pokemon } from "~/types";
@@ -116,9 +117,7 @@ export default function Encounter() {
                             platform
                             fainted={phase.kind === "fled"}
                         />
-                        <span className="font-mono text-sm uppercase tracking-[0.1em] text-sepia">
-                            {wild.types.map((t) => t.name).join(" / ")}
-                        </span>
+                        <TypeTags types={wild.types} />
                         <p aria-live="polite" className="m-0 min-w-[320px] rounded-2xl bg-bark px-7 py-4 font-pixel text-xl text-cream">
                             {message}
                         </p>

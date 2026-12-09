@@ -1,5 +1,6 @@
 import PokemonSprite from "~/components/pokemonSprite";
 import FramedPanel from "~/components/framedPanel";
+import TypeTag from "~/components/typeTag";
 
 // The classic three. Sprites come straight from the PokeAPI sprite repo so the
 // choice shows before anything is fetched.
@@ -38,7 +39,7 @@ const StarterPicker = ({ onPick, busy }: starterPickerProps) => (
                         >
                             <PokemonSprite name={starter.name} imageUrl={spriteUrl(starter.id)} size="md" platform />
                             <span className="font-pixel text-2xl font-bold uppercase tracking-[0.08em] text-umber">{starter.name}</span>
-                            <span className="font-mono text-xs uppercase tracking-[0.1em] text-sepia">{starter.type}</span>
+                            <TypeTag type={starter.type} />
                         </button>
                     </FramedPanel>
                 </li>
