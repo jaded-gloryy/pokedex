@@ -23,6 +23,12 @@ const typeStyles: Record<string, string> = {
     fairy: "bg-type-fairy text-ink",
 };
 
+// The CSS colour for a type, for effects drawn in its colour (e.g. attack projectiles).
+export const typeColor = (type: typeLike) => {
+    const name = typeName(type);
+    return name && name in typeStyles ? `var(--color-type-${name})` : "var(--color-sepia)";
+};
+
 // Types the chart doesn't know (e.g. "stellar", "???") still get a tag.
 const unknownStyle = "bg-sepia text-cream";
 

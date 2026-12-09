@@ -21,7 +21,13 @@ export type onlineState = {
     room: { code: string; you: sideId; players: roomPlayer[] } | null;
     // Set once the server has the team; it only shows as ready once it's been checked
     teamSent: boolean;
-    battle: { battleId: string; you: sideId; snapshot: snapshot } | null;
+    battle: {
+        battleId: string;
+        you: sideId;
+        snapshot: snapshot;
+        // The last turn's events and the snapshot before it, for playing the turn out. `seq` counts turns seen.
+        lastTurn?: { seq: number; events: battleEvent[]; before: snapshot };
+    } | null;
     request: { turn: number; need: need } | null;
     // What happened last turn, for the text box
     messages: string[];
@@ -47,7 +53,11 @@ const titleCase = (name: string) => name.split("-").map((w) => w.charAt(0).toUpp
 
 // Turns a turn's events into lines like the computer battles show. Names come from the
 // snapshot before the turn, following switches as they happen.
-export const describeEvents = (events: battleEvent[], before: snapshot, after: snapshot, you: sideId): string[] => {
+export const describeEvents = (events: battleEvent[], before: snapshot, after: snapshot, you: sideId): string[] =>
+    describeEventLines(events, before, after, you).map(({ line }) => line);
+
+// describeEvents, with each line next to the event it describes.
+export const describeEventLines = (events: battleEvent[], before: snapshot, after: snapshot, you: sideId): { event: battleEvent; line: string }[] => {
     const active = { a: before.sides.a.active, b: before.sides.b.active };
     const name = (side: sideId) => {
         const label = (after.sides[side].fighters[active[side]] ?? before.sides[side].fighters[active[side]])?.label ?? "Pokémon";
@@ -55,34 +65,35 @@ export const describeEvents = (events: battleEvent[], before: snapshot, after: s
     };
     const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-    const lines: string[] = [];
+    const lines: { event: battleEvent; line: string }[] = [];
     for (const event of events) {
+        const push = (line: string) => lines.push({ event, line });
         switch (event.kind) {
             case "switch":
                 active[event.side] = event.slot;
-                lines.push(event.side === you
+                push(event.side === you
                     ? `Go, ${after.sides[you].fighters[event.slot]?.label}!`
                     : `${after.sides[event.side].player.name} sent out ${after.sides[event.side].fighters[event.slot]?.label}!`);
                 break;
             case "move":
-                lines.push(`${capital(name(event.side))} used ${titleCase(event.move)}!`);
+                push(`${capital(name(event.side))} used ${titleCase(event.move)}!`);
                 break;
             case "miss":
-                lines.push(`${capital(name(event.side))}'s attack missed!`);
+                push(`${capital(name(event.side))}'s attack missed!`);
                 break;
             case "immune":
-                lines.push(`It doesn't affect ${name(event.side)}...`);
+                push(`It doesn't affect ${name(event.side)}...`);
                 break;
             case "hit": {
                 const notes = [
                     event.critical ? "A critical hit!" : "",
                     event.effectiveness > 1 ? "It's super effective!" : event.effectiveness < 1 ? "It's not very effective..." : "",
                 ].filter(Boolean);
-                lines.push([...notes, `${capital(name(event.side))} took ${event.damage} damage.`].join(" "));
+                push([...notes, `${capital(name(event.side))} took ${event.damage} damage.`].join(" "));
                 break;
             }
             case "faint":
-                lines.push(`${capital(name(event.side))} fainted!`);
+                push(`${capital(name(event.side))} fainted!`);
                 break;
         }
     }
@@ -141,7 +152,11 @@ const onMessage = (state: onlineState, message: serverMessage): onlineState => {
             return {
                 ...state,
                 messages: describeEvents(message.events, state.battle.snapshot, message.snapshot, state.battle.you),
-                battle: { ...state.battle, snapshot: message.snapshot },
+                battle: {
+                    ...state.battle,
+                    snapshot: message.snapshot,
+                    lastTurn: { seq: (state.battle.lastTurn?.seq ?? 0) + 1, events: message.events, before: state.battle.snapshot },
+                },
                 error: null,
             };
         }

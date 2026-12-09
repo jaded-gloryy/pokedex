@@ -56,6 +56,7 @@ export type battlePokemon = pokemon & {
     fainted: boolean;
     status: pokemonStatus;
     pp?: { [moveName: string]: number };   // PP left for moves used so far; others have full PP
+    backImageUrl?: string | null;   // seen from behind, for the player's side; derived from imageUrl if missing
 }
 
 // One side of a battle as the server shows it to the viewer. The opponent's team

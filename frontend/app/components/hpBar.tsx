@@ -28,7 +28,7 @@ const HpBar = ({ name, currentHp, maxHp, level, showNumbers = true, status = nul
     const hpPercentage = maxHp > 0 ? Math.min(100, Math.max(0, (currentHp / maxHp) * 100)) : 0;
 
     return (
-        <div className="flex w-full max-w-sm flex-col gap-3 rounded-2xl bg-bark px-6 py-5 font-mono text-cream shadow-xl shadow-bark/35">
+        <div data-battle-anim className="flex w-full max-w-sm flex-col gap-3 rounded-2xl bg-bark px-6 py-5 font-mono text-cream shadow-xl shadow-bark/35">
             <div className="flex items-baseline justify-between gap-4">
                 <div className="flex items-baseline gap-2">
                     <h3 className="font-pixel text-xl font-bold uppercase">{name}</h3>
@@ -55,10 +55,16 @@ const HpBar = ({ name, currentHp, maxHp, level, showNumbers = true, status = nul
                     aria-valuemin={0}
                     aria-valuemax={maxHp}
                     aria-valuenow={currentHp}
-                    className="h-3 flex-1 overflow-hidden rounded-sm border-2 border-ink bg-line"
+                    className="relative h-3 flex-1 overflow-hidden rounded-sm border-2 border-ink bg-line"
                 >
+                    {/* Lost HP lingers in brick for a moment, then catches up */}
                     <div
-                        className={`h-full transition-[width] duration-500 ease-out ${barColor(hpPercentage)}`}
+                        aria-hidden="true"
+                        className="absolute inset-y-0 left-0 bg-brick transition-[width] delay-300 duration-700 ease-in-out"
+                        style={{ width: `${hpPercentage}%` }}
+                    />
+                    <div
+                        className={`relative h-full transition-[width] duration-500 ease-out ${barColor(hpPercentage)}`}
                         style={{ width: `${hpPercentage}%` }}
                     />
                 </div>
