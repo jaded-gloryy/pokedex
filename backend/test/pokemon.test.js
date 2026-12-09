@@ -60,10 +60,11 @@ describe('/pokemon routes', () => {
                 levelUpMoves: [],
                 baseExperience: null,
                 growthRate: null,
-                level: 50,
-                xp: 125000,
-                levelXp: 125000,
-                nextLevelXp: 132651,
+                // No level given, so it starts at the starter level
+                level: 5,
+                xp: 125,
+                levelXp: 125,
+                nextLevelXp: 216,
                 learnableMoves: [],
             });
         });

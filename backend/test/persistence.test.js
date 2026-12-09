@@ -44,7 +44,7 @@ describe('pokedex persistence', () => {
         server = await startServer({ seed: { pokemon: [savedBulbasaur] } });
 
         const list = await call(server.baseUrl, 'GET', '/pokemon');
-        // A seed with no level gets the default level 50, and xp to match
+        // Test seeds are level 50 (see seedPokemon), with xp to match
         assert.deepEqual(list.body, [{
             ...savedBulbasaur,
             levelUpMoves: null,

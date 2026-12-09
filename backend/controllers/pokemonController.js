@@ -1,6 +1,5 @@
 import { isValidName, isValidPokemonId, isValidMoveId } from "./validation.js";
 import {
-    DEFAULT_LEVEL,
     MAX_MOVES,
     STARTER_LEVEL,
     clampLevel,
@@ -108,7 +107,7 @@ const withMoves = (species, level) => ({
 // Species data from the cache, falling back to PokeAPI (and caching the result), set up
 // as a new catch at `level`: it knows its 4 most recent level-up moves.
 // Rows cached before levels existed are fetched again once to get their level-up moves.
-export const getSpecies = async (id, level = DEFAULT_LEVEL) => {
+export const getSpecies = async (id, level = STARTER_LEVEL) => {
     const cached = await findCachedPokemon(id);
     if (cached && cached.levelUpMoves) return withMoves(cached, level);
     const fetched = await fetchPokemonDataExternal(id);
@@ -181,7 +180,7 @@ export const addPokemonToPokedex = async (req, res) => {
     // Express 5 leaves req.body undefined when no JSON body is sent
     const id = req.body?.id;
     // Leaving the level out keeps the level every pokemon had before levels existed
-    const level = req.body?.level ?? DEFAULT_LEVEL;
+    const level = req.body?.level ?? STARTER_LEVEL;
 
     if (!isValidPokemonId(id)) {
         res.status(400).send({ error: 'Invalid Pokemon ID. Please provide an integer between 0 and 150.' });

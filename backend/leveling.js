@@ -4,9 +4,8 @@ export const MIN_LEVEL = 1;
 export const MAX_LEVEL = 100;
 export const MAX_MOVES = 4;
 
-// A catch with no level given. Every pokemon fought at level 50 before levels existed,
-// so this keeps older clients and saved pokedexes as strong as they were.
-export const DEFAULT_LEVEL = 50;
+// Where every pokemon starts: starters, catches with no level given, and pokemon saved
+// before levels existed.
 export const STARTER_LEVEL = 5;
 
 // When PokeAPI doesn't say, e.g. in tests or if the species lookup fails.

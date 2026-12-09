@@ -1,5 +1,5 @@
 import { query, transaction } from './db.js';
-import { DEFAULT_LEVEL, effectiveXp, learnableMoves, xpForLevel, MAX_LEVEL } from './leveling.js';
+import { STARTER_LEVEL, effectiveXp, learnableMoves, xpForLevel, MAX_LEVEL } from './leveling.js';
 
 // Until there are player accounts, every request uses this player's pokedex.
 // Both players are seeded by init.sql.
@@ -118,7 +118,7 @@ export const cachePokemon = (pokemon) => insertSpecies({ query }, pokemon);
 export const addPokemon = (pokemon, playerId = DEFAULT_PLAYER_ID) =>
     transaction(async (client) => {
         await insertSpecies(client, pokemon);
-        const level = pokemon.level ?? DEFAULT_LEVEL;
+        const level = pokemon.level ?? STARTER_LEVEL;
         const { rowCount } = await client.query(
             `INSERT INTO owned_pokemon (player_id, pokemon_id, learned_moves, level, xp)
              VALUES ($1, $2, $3, $4, $5)

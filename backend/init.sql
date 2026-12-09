@@ -40,9 +40,10 @@ CREATE TABLE IF NOT EXISTS owned_pokemon (
 ALTER TABLE pokemon ADD COLUMN IF NOT EXISTS level_up_moves JSONB;   -- [{ name, level }]
 ALTER TABLE pokemon ADD COLUMN IF NOT EXISTS base_experience INT;
 ALTER TABLE pokemon ADD COLUMN IF NOT EXISTS growth_rate TEXT;       -- PokeAPI growth rate name
-ALTER TABLE owned_pokemon ADD COLUMN IF NOT EXISTS level INT NOT NULL DEFAULT 50
+ALTER TABLE owned_pokemon ADD COLUMN IF NOT EXISTS level INT NOT NULL DEFAULT 5
     CHECK (level BETWEEN 1 AND 100);
 ALTER TABLE owned_pokemon ADD COLUMN IF NOT EXISTS xp INT NOT NULL DEFAULT 0 CHECK (xp >= 0);
+ALTER TABLE owned_pokemon ALTER COLUMN level SET DEFAULT 5;   -- was 50 on early copies of this branch
 
 -- Battles are saved whole after every change, so they survive a restart.
 CREATE TABLE IF NOT EXISTS battles (

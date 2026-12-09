@@ -25,7 +25,7 @@ import {
 } from './damage.js';
 import { getSpecies } from './pokemonController.js';
 import { COMPUTER_PLAYER_ID, findMissingPlayers, findPokemonById, saveXpGains } from '../store.js';
-import { DEFAULT_LEVEL, clampLevel, gainXp, xpYield } from '../leveling.js';
+import { STARTER_LEVEL, clampLevel, gainXp, xpYield } from '../leveling.js';
 import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 
 // battle = {
@@ -524,7 +524,7 @@ const chooseComputerAction = (hand) => {
 };
 
 // The computer's team matches the player's: same size, at their team's average level.
-const averageLevel = (team) => clampLevel(team.reduce((sum, p) => sum + (p.level ?? DEFAULT_LEVEL), 0) / team.length);
+const averageLevel = (team) => clampLevel(team.reduce((sum, p) => sum + (p.level ?? STARTER_LEVEL), 0) / team.length);
 
 // Picks `size` random pokemon (cached or from PokeAPI) at `level`, skipping ids in `taken`.
 const buildComputerTeam = async (size, taken, level) => {
@@ -735,7 +735,7 @@ const newHand = (playerId, items) => ({
 
 // A copy, so changing the pokedex mid-battle can't change the battle.
 const toBattlePokemon = (pokemon) => {
-    const level = pokemon.level ?? DEFAULT_LEVEL;
+    const level = pokemon.level ?? STARTER_LEVEL;
     const battleStats = toBattleStats(pokemon.stats, level);
     return {
         ...structuredClone(pokemon),

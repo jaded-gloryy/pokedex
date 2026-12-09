@@ -120,7 +120,7 @@ describe('/battle routes', () => {
         // Battles only use pokemon from each player's own pokedex, so both catch them first.
         for (const playerId of [ASH, GARY]) {
             for (const id of [ATTACKER, STATUS_ATTACKER, PHYSICAL_ATTACKER, GRASS, WATER, NORMAL, GHOST, WATER_TANK, WALL, FAST, BUG_GRASS, ROCK_WATER]) {
-                const res = await call(server.baseUrl, 'POST', `/players/${playerId}/pokemon`, { id });
+                const res = await call(server.baseUrl, 'POST', `/players/${playerId}/pokemon`, { id, level: 50 });
                 assert.equal(res.status, 201, `setup: could not add pokemon ${id} for ${playerId}`);
             }
         }
