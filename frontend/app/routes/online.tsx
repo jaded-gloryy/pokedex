@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { getTeam } from "~/api";
 import ActionPrompt from "~/components/battle/actionPrompt";
@@ -197,7 +197,7 @@ export default function OnlineBattle() {
                 <PageHeader title="Online battle" back={{ label: "Leave room", onClick: online.leaveRoom }} aside={statusText[state.status]} />
                 <section className="flex flex-col items-center gap-4 rounded-[20px] border border-line bg-bark p-8 text-center">
                     <p className="m-0 font-mono text-xs uppercase tracking-[0.16em] text-gold">Room code</p>
-                    <p aria-label="Room code" className="m-0 font-pixel text-6xl tracking-[0.2em] text-cream">{room.code}</p>
+                    <RoomCode code={room.code} />
                     <p className="m-0 font-mono text-sm text-muted">
                         {!opponent
                             ? "Share this code with your opponent so they can join."
@@ -289,6 +289,60 @@ export default function OnlineBattle() {
         </Screen>
     );
 }
+
+// The Clipboard API, or the older copy command where the API is blocked (e.g. an embedded
+// browser without clipboard permission).
+const copyText = async (text: string) => {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        const box = document.createElement("textarea");
+        box.value = text;
+        box.setAttribute("readonly", "");
+        box.style.position = "fixed";
+        box.style.opacity = "0";
+        document.body.appendChild(box);
+        box.select();
+        try {
+            return document.execCommand("copy");
+        } catch {
+            return false;
+        } finally {
+            box.remove();
+        }
+    }
+};
+
+// The room code as a button that copies it, so it's easy to paste to a friend.
+const RoomCode = ({ code }: { code: string }) => {
+    const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => () => clearTimeout(timer.current), []);
+
+    const copy = async () => {
+        setCopied((await copyText(code)) ? "yes" : "failed");
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(null), 2000);
+    };
+
+    return (
+        <div className="flex flex-col items-center gap-2">
+            <button
+                type="button"
+                onClick={copy}
+                aria-label={`Room code ${code}. Copy to clipboard`}
+                title="Copy to clipboard"
+                className="cursor-pointer select-all rounded-xl border-2 border-transparent bg-transparent px-4 py-1 font-pixel text-6xl tracking-[0.2em] text-cream hover:border-line focus-visible:border-gold focus-visible:outline-none"
+            >
+                {code}
+            </button>
+            <p role="status" className="m-0 min-h-4 font-mono text-xs uppercase tracking-[0.1em] text-muted">
+                {copied === "yes" ? "Copied!" : copied === "failed" ? "Couldn't copy. Select it instead." : "Click to copy"}
+            </p>
+        </div>
+    );
+};
 
 const headline = (state: onlineState, you: sideId) => {
     if (!state.result) return "";
