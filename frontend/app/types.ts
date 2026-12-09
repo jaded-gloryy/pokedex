@@ -6,6 +6,7 @@ export type move = namedResource & {
     power?: number;
     pp?: number;
     type?: string;
+    damageClass?: string | null;   // physical, special or status
 }
 
 export type stats = {
