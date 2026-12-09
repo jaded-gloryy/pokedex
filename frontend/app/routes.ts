@@ -7,4 +7,5 @@ export default [
     route("/:playerId/battle", "./views/battle.tsx"),
     route("/:playerId/encounter", "./routes/encounter.tsx"),
     route("/:playerId/online", "./routes/online.tsx"),
+    route("/:playerId/pokemon/:pokemonId", "./routes/pokemonDetail.tsx"),
 ] satisfies RouteConfig;

@@ -2,8 +2,8 @@ import HpBar from "~/components/hpBar";
 import PokemonSprite from "~/components/pokemonSprite";
 import type { battlePokemon } from "~/types";
 
-// Battlers from before levels existed fought at level 50.
-const DEFAULT_LEVEL = 50;
+// Where every pokemon starts, matching the server.
+const DEFAULT_LEVEL = 5;
 
 type battlerSlotProps = {
     pokemon: battlePokemon;

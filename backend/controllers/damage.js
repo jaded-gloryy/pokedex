@@ -1,6 +1,6 @@
 // Pure battle math. Nothing here reads or changes a battle, so it can be tested on its own.
 
-// Every battle pokemon fights at this level.
+// The level a battler fights at when it doesn't have one.
 export const LEVEL = 50;
 
 export const PROTECT_MOVES = new Set(['protect', 'detect', 'spiky-shield', 'kings-shield', 'baneful-bunker']);
@@ -28,12 +28,12 @@ export const statusMessages = {
     toxic: { applied: 'was badly poisoned', residual: 'is hurt by poison' },
 };
 
-// Base stats to level 50 stats, with perfect IVs and no EVs, like the games:
+// Base stats to battle stats at `level`, with perfect IVs and no EVs, like the games:
 // hp = (2 * base + 31) * level / 100 + level + 10, others = (2 * base + 31) * level / 100 + 5
-export const toBattleStats = (stats) => {
-    const scale = (base) => Math.floor(((2 * base + 31) * LEVEL) / 100);
+export const toBattleStats = (stats, level = LEVEL) => {
+    const scale = (base) => Math.floor(((2 * base + 31) * level) / 100);
     return {
-        hp: scale(stats.hp) + LEVEL + 10,
+        hp: scale(stats.hp) + level + 10,
         attack: scale(stats.attack) + 5,
         defense: scale(stats.defense) + 5,
         specialAttack: scale(stats.specialAttack) + 5,
@@ -77,7 +77,8 @@ export const calculateDamage = ({ attacker, defender, move, multiplier, critical
     const attack = special ? attacker.battleStats.specialAttack : attacker.battleStats.attack;
     const defense = special ? defender.battleStats.specialDefense : defender.battleStats.defense;
 
-    const base = Math.floor(Math.floor((Math.floor((2 * LEVEL) / 5 + 2) * move.power * attack) / defense) / 50) + 2;
+    const level = attacker.level ?? LEVEL;
+    const base = Math.floor(Math.floor((Math.floor((2 * level) / 5 + 2) * move.power * attack) / defense) / 50) + 2;
     const modifier =
         (hasStab(attacker, move) ? 1.5 : 1) *
         multiplier *

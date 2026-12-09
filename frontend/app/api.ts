@@ -40,6 +40,17 @@ export const getPokedex = (playerId: string, search?: string) =>
         `/players/${playerId}/pokemon${search !== undefined ? `?search=${encodeURIComponent(search)}` : ""}`,
     );
 
+export const getOwnedPokemon = (playerId: string, pokemonId: number) =>
+    request<pokemon>("GET", `/players/${playerId}/pokemon/${pokemonId}`);
+
+// Learns a reached level-up move. Once it knows 4, `forget` names the one it gives up.
+export const learnMove = (playerId: string, pokemonId: number, learn: string, forget?: string) =>
+    request<pokemon>("POST", `/players/${playerId}/pokemon/${pokemonId}/moves`, { learn, forget });
+
+// A pokemon always keeps at least one move.
+export const forgetMove = (playerId: string, pokemonId: number, move: string) =>
+    request<pokemon>("DELETE", `/players/${playerId}/pokemon/${pokemonId}/moves/${encodeURIComponent(move)}`);
+
 // A player's saved team, leader first. Adding and removing return the new team.
 export const getTeam = (playerId: string) => request<pokemon[]>("GET", `/players/${playerId}/team`);
 export const addTeamMember = (playerId: string, pokemonId: number) =>
@@ -92,8 +103,9 @@ export type turnResultLike = turnResult | { status: "waiting-for-opponent"; batt
 
 // A random pokemon the player hasn't caught yet. Catching it is a separate call.
 export const getWildPokemon = (playerId: string) => request<pokemon>("GET", `/players/${playerId}/pokemon/wild`);
-export const catchPokemon = (playerId: string, id: number) =>
-    request<pokemon>("POST", `/players/${playerId}/pokemon`, { id });
+// `level` is the level it was met at; the server's default is 50.
+export const catchPokemon = (playerId: string, id: number, level?: number) =>
+    request<pokemon>("POST", `/players/${playerId}/pokemon`, { id, level });
 // Stands in for signing in until there are passwords.
 export const findPlayerByName = (name: string) =>
     request<player>("GET", `/players?name=${encodeURIComponent(name)}`);

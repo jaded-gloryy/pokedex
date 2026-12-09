@@ -1,9 +1,6 @@
 import { getMove } from "~/api";
-import { MAX_MOVES, type teamMember } from "~/net/protocol";
+import { MAX_MOVES, MIN_LEVEL, type teamMember } from "~/net/protocol";
 import type { pokemon } from "~/types";
-
-// Every pokedex pokemon fights at level 50, so that's the level sent to the battle server.
-export const ONLINE_LEVEL = 50;
 
 // The battle server doesn't support status moves (no damage) yet.
 const isDamaging = async (name: string) => {
@@ -26,7 +23,7 @@ export const toOnlineTeam = async (team: pokemon[]): Promise<{ team: teamMember[
         const checks = await Promise.all(names.map(isDamaging));
         const moves = names.filter((_, i) => checks[i]);
         if (moves.length === 0) skipped.push(pokemon.name);
-        else members.push({ species: pokemon.id, level: ONLINE_LEVEL, moves });
+        else members.push({ species: pokemon.id, level: Math.max(MIN_LEVEL, pokemon.level), moves });
     }
     return { team: members, skipped };
 };

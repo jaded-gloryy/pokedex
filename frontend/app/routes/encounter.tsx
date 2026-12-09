@@ -64,7 +64,7 @@ export default function Encounter() {
         setBalls(left);
         try {
             if (Math.random() < CATCH_CHANCE) {
-                await catchPokemon(playerId, wild.id);
+                await catchPokemon(playerId, wild.id, wild.level);
                 setPhase({ kind: "caught" });
             } else if (left === 0) {
                 setPhase({ kind: "fled" });
@@ -107,6 +107,7 @@ export default function Encounter() {
                     <>
                         <h2 className="m-0 font-pixel text-3xl font-bold text-umber sm:text-4xl">
                             A wild <span className="uppercase">{wild.name}</span> appeared!
+                            {wild.level !== undefined && <span className="ml-3 font-mono text-lg text-sepia">Lv {wild.level}</span>}
                         </h2>
                         <PokemonSprite
                             name={wild.name}

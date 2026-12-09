@@ -234,7 +234,7 @@ export default function OnlineBattle() {
                         >
                             {me?.ready ? "Ready!" : state.teamSent ? "Checking your team…" : "Ready to battle"}
                         </button>
-                        <p className="m-0 font-mono text-xs text-muted">The battle starts once both trainers are ready. Everyone fights at level 50.</p>
+                        <p className="m-0 font-mono text-xs text-muted">The battle starts once both trainers are ready. Your Pokémon fight at their own levels.</p>
                     </div>
                 </section>
                 {errorText}

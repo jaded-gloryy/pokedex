@@ -23,7 +23,10 @@ export const PokemonCard = ({ pokemon, selected = false, onClick, disabled, deta
             <PokemonSprite name={pokemon.name} imageUrl={pokemon.imageUrl} size="sm" />
         </div>
         <div className="flex flex-col gap-1">
-            <span className="font-pixel text-lg font-bold uppercase text-umber">{pokemon.name}</span>
+            <span className="flex items-baseline gap-2">
+                <span className="font-pixel text-lg font-bold uppercase text-umber">{pokemon.name}</span>
+                {pokemon.level !== undefined && <span className="whitespace-nowrap font-mono text-xs text-sepia">Lv {pokemon.level}</span>}
+            </span>
             <span className="font-mono text-xs text-sepia">{detail ?? pokemon.types.map((t) => t.name).join(' / ')}</span>
         </div>
     </button>

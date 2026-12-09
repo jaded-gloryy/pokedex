@@ -20,9 +20,11 @@ const ensureSchema = () => {
     return schemaReady;
 };
 
-// Fills in the fields a seed can leave out, e.g. { id, name }.
+// Fills in the fields a seed can leave out, e.g. { id, name }. Seeds fight at level 50, which
+// the battle math in these tests is worked out for; pass `level` for another.
 const seedPokemon = (pokemon) =>
     addPokemon({
+        level: 50,
         imageUrl: null,
         stats: {},
         types: [],

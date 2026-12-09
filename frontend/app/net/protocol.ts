@@ -5,6 +5,7 @@
 export const PROTOCOL_VERSION = 1;
 export const MAX_TEAM_SIZE = 6;
 export const MAX_MOVES = 4;
+export const MIN_LEVEL = 1;
 
 // The room creator is side a, the player who joined is side b.
 export type sideId = "a" | "b";

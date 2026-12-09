@@ -24,7 +24,8 @@ import {
     toBattleStats,
 } from './damage.js';
 import { getSpecies } from './pokemonController.js';
-import { COMPUTER_PLAYER_ID, findMissingPlayers, findPokemonById } from '../store.js';
+import { COMPUTER_PLAYER_ID, findMissingPlayers, findPokemonById, saveXpGains } from '../store.js';
+import { STARTER_LEVEL, clampLevel, gainXp, xpYield } from '../leveling.js';
 import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 
 // battle = {
@@ -61,7 +62,12 @@ import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 //     enduring: Boolean,         used endure this turn
 //     protectStreak: Number      protect/endure used this many turns in a row; each repeat is 1/3 as likely to work
 //     pp: { [moveName]: Number } PP left for each move used so far; a move not in here has its full PP
+//     level: Number,             from the pokedex; battle stats and damage use it
+//     facedBy: [Number],         ids of opposing pokemon that were in battle at the same time, for sharing xp
 // }
+
+// Once a battle ends, battle.xpGains = { [playerId]: [gain] } lists what each of a player's
+// pokemon earned (see gainXp in leveling.js); it's saved to their pokedex once.
 
 // action = { type: 'attack', moveId } | { type: 'switch', pokemonId } | { type: 'item', itemName, pokemonId }
 //        | { type: 'pass' }   only the computer, when its pokemon knows no moves
@@ -218,12 +224,13 @@ export const startBattle = (req, res) =>
             // Same size as the player's team, without any species the player brought
             const [human] = humans;
             const taken = new Set(human.team.map((p) => p.id));
-            computer.team = await buildComputerTeam(human.team.length, taken);
+            computer.team = await buildComputerTeam(human.team.length, taken, averageLevel(human.team));
         }
 
         for (const hand of hands) {
             hand.activePokemonId = hand.team[0].id;
         }
+        markFacing(battle);
         battle.status = 'active';
         touch(battle);
         res.status(200).send(toBattleView(battle, playerId));
@@ -389,6 +396,8 @@ const withBattle = async (req, res, logLabel, handle, statuses = ['active']) => 
                 return;
             }
             await handle(battle, playerId, res);
+            // Inside the lock, so the xp is saved exactly once and before the battle is
+            await saveBattleXp(battle);
         });
     } catch (error) {
         // Nothing recorded is sent: the change failed or wasn't saved
@@ -514,10 +523,13 @@ const chooseComputerAction = (hand) => {
     return { type: 'attack', moveId: pickRandom(moveIds, 1)[0] };
 };
 
-// Picks `size` random pokemon (cached or from PokeAPI), skipping ids in `taken`.
-const buildComputerTeam = async (size, taken) => {
+// The computer's team matches the player's: same size, at their team's average level.
+const averageLevel = (team) => clampLevel(team.reduce((sum, p) => sum + (p.level ?? STARTER_LEVEL), 0) / team.length);
+
+// Picks `size` random pokemon (cached or from PokeAPI) at `level`, skipping ids in `taken`.
+const buildComputerTeam = async (size, taken, level) => {
     const ids = pickRandom(COMPUTER_POKEMON_IDS.filter((id) => !taken.has(id)), size);
-    const team = await Promise.all(ids.map(getSpecies));
+    const team = await Promise.all(ids.map((id) => getSpecies(id, level)));
     if (team.some((pokemon) => !pokemon)) {
         throw new HttpError(502, "Could not fetch the computer's team from the external Pokemon API.");
     }
@@ -624,6 +636,7 @@ const switchActive = (battle, playerId, pokemonId) => {
     const hand = battle.players[playerId];
     const from = hand.activePokemonId;
     hand.activePokemonId = pokemonId;
+    markFacing(battle);
     return logEvent(battle, playerId, 'switch', {
         from,
         to: pokemonId,
@@ -636,7 +649,46 @@ const finishBattle = (battle, winnerId, endReason) => {
     battle.winnerId = winnerId;
     battle.endReason = endReason;
     battle.pendingActions = {};
+    battle.xpGains = endReason === 'cancelled' ? {} : earnedXp(battle);
     touch(battle);
+};
+
+// Records that the two active pokemon have faced each other.
+const markFacing = (battle) => {
+    const [first, second] = Object.values(battle.players).map(getActivePokemon);
+    if (!first || !second) return;
+    for (const [pokemon, foe] of [[first, second], [second, first]]) {
+        pokemon.facedBy ??= [];
+        if (!pokemon.facedBy.includes(foe.id)) pokemon.facedBy.push(foe.id);
+    }
+};
+
+// Each fainted foe's xp is shared evenly by the pokemon that faced it and are still standing,
+// win or lose, as in the games. The computer doesn't level up.
+const earnedXp = (battle) => {
+    const gains = {};
+    for (const [playerId, hand] of Object.entries(battle.players)) {
+        if (hand.isComputer) continue;
+        const earned = new Map();
+        for (const foe of battle.players[getOpponentId(battle, playerId)].team) {
+            if (!foe.fainted) continue;
+            const sharers = hand.team.filter((p) => !p.fainted && (foe.facedBy ?? []).includes(p.id));
+            for (const pokemon of sharers) {
+                earned.set(pokemon.id, (earned.get(pokemon.id) ?? 0) + Math.max(1, Math.floor(xpYield(foe) / sharers.length)));
+            }
+        }
+        gains[playerId] = [...earned].map(([id, xp]) => gainXp(findTeamPokemon(hand, id), xp));
+    }
+    return gains;
+};
+
+// Saves the finished battle's xp to the players' pokedexes, once.
+const saveBattleXp = async (battle) => {
+    if (battle.status !== 'finished' || battle.xpSaved || !battle.xpGains) return;
+    for (const [playerId, gains] of Object.entries(battle.xpGains)) {
+        if (gains.length) await saveXpGains(playerId, gains);
+    }
+    battle.xpSaved = true;
 };
 
 const logEvent = (battle, playerId, action, details) => {
@@ -651,7 +703,7 @@ const touch = (battle) => {
 
 // What `viewerId` is allowed to see. Hides what the players picked this turn, and
 // other players' benches and items until the battle is over, so the opponent can't peek.
-const toBattleView = ({ pendingActions, ...battle }, viewerId) => ({
+const toBattleView = ({ pendingActions, xpSaved, ...battle }, viewerId) => ({
     ...battle,
     players: Object.fromEntries(
         Object.entries(battle.players).map(([playerId, hand]) => [
@@ -683,9 +735,12 @@ const newHand = (playerId, items) => ({
 
 // A copy, so changing the pokedex mid-battle can't change the battle.
 const toBattlePokemon = (pokemon) => {
-    const battleStats = toBattleStats(pokemon.stats);
+    const level = pokemon.level ?? STARTER_LEVEL;
+    const battleStats = toBattleStats(pokemon.stats, level);
     return {
         ...structuredClone(pokemon),
+        level,
+        facedBy: [],
         battleStats,
         maxHp: battleStats.hp,
         currentHp: battleStats.hp,
