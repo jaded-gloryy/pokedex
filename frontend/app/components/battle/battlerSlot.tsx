@@ -22,6 +22,7 @@ const BattlerSlot = ({ pokemon, side }: battlerSlotProps) => {
                 maxHp={pokemon.maxHp}
                 level={BATTLE_LEVEL}
                 showNumbers={isPlayer}
+                status={pokemon.status}
             />
         </div>
     );

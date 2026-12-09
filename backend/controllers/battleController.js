@@ -60,6 +60,7 @@ import { getBattle, saveBattle, updateBattle } from '../battleStore.js';
 //     protected: Boolean,        used protect this turn
 //     enduring: Boolean,         used endure this turn
 //     protectStreak: Number      protect/endure used this many turns in a row; each repeat is 1/3 as likely to work
+//     pp: { [moveName]: Number } PP left for each move used so far; a move not in here has its full PP
 // }
 
 // action = { type: 'attack', moveId } | { type: 'switch', pokemonId } | { type: 'item', itemName, pokemonId }
@@ -72,6 +73,15 @@ const itemHealing = {
 };
 
 const MAX_TEAM_SIZE = 6;
+
+// Used when every move is out of PP, as in the games. It never runs out.
+const STRUGGLE = 'struggle';
+
+// PP left for a move, or undefined if it hasn't been used yet (so it has its full PP).
+const ppLeft = (pokemon, moveName) => pokemon.pp?.[moveName];
+const hasPpLeft = (pokemon, moveName) => ppLeft(pokemon, moveName) !== 0;
+const mustStruggle = (pokemon) =>
+    pokemon.learnedMoves.length > 0 && pokemon.learnedMoves.every((m) => !hasPpLeft(pokemon, m.name));
 const COMPUTER_ID = COMPUTER_PLAYER_ID;
 // What POST /battle's `opponent` is set to for a battle against the computer
 const VS_COMPUTER = 'computer';
@@ -256,8 +266,16 @@ export const attackPokemon = (req, res) =>
         // Look the move up so an id or a name resolves to the same canonical name.
         const move = await getMove(moveId);
         const active = getActivePokemon(battle.players[playerId]);
-        if (!active.learnedMoves.some((m) => m.name === move.name)) {
+        if (move.name === STRUGGLE) {
+            if (!mustStruggle(active)) {
+                res.status(400).send({ error: `${active.name} can only struggle once every move is out of PP.` });
+                return;
+            }
+        } else if (!active.learnedMoves.some((m) => m.name === move.name)) {
             res.status(400).send({ error: `${active.name} does not know ${move.name}.` });
+            return;
+        } else if (!hasPpLeft(active, move.name)) {
+            res.status(400).send({ error: `${move.name} has no PP left.` });
             return;
         }
         await submitAction(battle, playerId, { type: 'attack', moveId: move.name }, res);
@@ -487,9 +505,11 @@ const resolveTurn = async (battle, actions) => {
     return events;
 };
 
-// For now the computer always attacks with a random move its active pokemon knows.
+// For now the computer attacks with a random move that has PP left, and struggles once none do.
 const chooseComputerAction = (hand) => {
-    const moveIds = getActivePokemon(hand).learnedMoves.map((m) => m.name);
+    const active = getActivePokemon(hand);
+    if (mustStruggle(active)) return { type: 'attack', moveId: STRUGGLE };
+    const moveIds = active.learnedMoves.map((m) => m.name).filter((name) => hasPpLeft(active, name));
     if (moveIds.length === 0) return { type: 'pass' };
     return { type: 'attack', moveId: pickRandom(moveIds, 1)[0] };
 };
@@ -517,6 +537,12 @@ const pickRandom = (items, count) => {
 const applyAttack = (battle, playerId, { move, damageRelations }) => {
     const attacker = getActivePokemon(battle.players[playerId]);
     const defender = getActivePokemon(battle.players[getOpponentId(battle, playerId)]);
+
+    // A move uses PP once it's tried, whether or not it hits
+    if (move.name !== STRUGGLE) {
+        attacker.pp ??= {};
+        attacker.pp[move.name] = Math.max(0, (ppLeft(attacker, move.name) ?? move.pp ?? 1) - 1);
+    }
 
     const report = resolveAttack(attacker, defender, move, damageRelations);
     // If recoil knocks out the attacker on the hit that wins, the attacker still wins
@@ -670,6 +696,7 @@ const toBattlePokemon = (pokemon) => {
         protected: false,
         enduring: false,
         protectStreak: 0,
+        pp: {},
     };
 };
 

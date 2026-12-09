@@ -44,6 +44,7 @@ export type battlePokemon = pokemon & {
     currentHp: number;
     fainted: boolean;
     status: pokemonStatus;
+    pp?: { [moveName: string]: number };   // PP left for moves used so far; others have full PP
 }
 
 // One side of a battle as the server shows it to the viewer. The opponent's team

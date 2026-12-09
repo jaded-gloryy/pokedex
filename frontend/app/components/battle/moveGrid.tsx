@@ -1,22 +1,48 @@
 import MoveButton from "~/components/moveButton";
-import type { move } from "~/types";
+import { useMoveDetails } from "~/hooks/useMoveDetails";
+import type { battlePokemon, move } from "~/types";
 
 type moveGridProps = {
-    moves: move[];
-    onSelect: (move: move) => void;
+    pokemon: battlePokemon;
+    onSelect: (moveName: string) => void;
     disabled?: boolean;
 }
 
-// The active pokemon's moves, two by two.
-const MoveGrid = ({ moves, onSelect, disabled }: moveGridProps) => (
-    <div className="grid flex-[1_1_420px] grid-cols-2 gap-3.5">
-        {moves.length === 0 && (
-            <p className="col-span-2 font-mono text-sm text-muted">This Pokémon doesn't know any moves.</p>
-        )}
-        {moves.map((move) => (
-            <MoveButton key={move.name} move={move} onClick={() => onSelect(move)} disabled={disabled} />
-        ))}
-    </div>
-);
+const STRUGGLE = "struggle";
+
+// The active pokemon's moves, two by two, with the PP each has left. Once every
+// move is out of PP the only choice is to struggle, as in the games.
+const MoveGrid = ({ pokemon, onSelect, disabled }: moveGridProps) => {
+    const moves = pokemon.learnedMoves;
+    const details = useMoveDetails(moves.map((m) => m.name));
+    const outOfPp = moves.length > 0 && moves.every((m) => pokemon.pp?.[m.name] === 0);
+
+    if (outOfPp) {
+        return (
+            <div className="flex flex-col gap-3">
+                <p className="m-0 font-mono text-xs uppercase tracking-[0.1em] text-muted">Every move is out of PP</p>
+                <MoveButton move={{ name: STRUGGLE } as move} onClick={() => onSelect(STRUGGLE)} disabled={disabled} />
+            </div>
+        );
+    }
+
+    return (
+        <div className="grid grid-cols-2 gap-3.5">
+            {moves.length === 0 && (
+                <p className="col-span-2 font-mono text-sm text-muted">This Pokémon doesn't know any moves.</p>
+            )}
+            {moves.map((move) => (
+                <MoveButton
+                    key={move.name}
+                    move={move}
+                    maxPp={details[move.name]?.pp}
+                    ppLeft={pokemon.pp?.[move.name]}
+                    onClick={() => onSelect(move.name)}
+                    disabled={disabled}
+                />
+            ))}
+        </div>
+    );
+};
 
 export default MoveGrid;
