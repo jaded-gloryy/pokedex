@@ -12,33 +12,16 @@ import PokemonCard from "~/components/pokemonCard";
 import Screen from "~/components/screen";
 import { useOnlineBattle, type onlineState } from "~/hooks/useOnlineBattle";
 import { useRoutePlayer } from "~/hooks/usePlayer";
-import { otherSide, type publicFighter, type publicSide, type sideId } from "~/net/protocol";
+import { otherSide, type publicSide, type sideId } from "~/net/protocol";
 import { toOnlineTeam } from "~/net/team";
-import type { battlePokemon, pokemon } from "~/types";
+import { toBattler } from "~/net/battler";
+import { useBattleAnimation } from "~/hooks/useBattleAnimation";
+import { onlineTurnSteps } from "~/utils/onlineTurnSteps";
+import type { pokemon } from "~/types";
 
 export function meta() {
     return [{ title: "Online battle" }];
 }
-
-const noStats = { hp: 0, attack: 0, defense: 0, specialAttack: 0, specialDefense: 0, speed: 0 };
-
-// A battle server fighter in the shape the battle components draw. Its id is its slot,
-// since a team can bring the same species twice.
-const toBattler = (fighter: publicFighter, slot: number): battlePokemon => ({
-    id: slot,
-    name: fighter.label,
-    imageUrl: fighter.sprites.front,
-    stats: noStats,
-    battleStats: noStats,
-    types: fighter.types.map((name) => ({ name, url: "" })),
-    moves: [],
-    learnedMoves: (fighter.moves ?? []).map((m) => ({ name: m.name, url: "", type: m.type, power: m.power, accuracy: m.accuracy })),
-    maxHp: fighter.maxHp,
-    currentHp: fighter.hp,
-    fainted: fighter.hp <= 0,
-    status: null,
-    level: fighter.level,
-});
 
 const activeOf = (side: publicSide) => side.fighters[side.active];
 
@@ -67,6 +50,32 @@ export default function OnlineBattle() {
     const [preparing, setPreparing] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
     const [tab, setTab] = useState<actionTab>("fight");
+    const anim = useBattleAnimation();
+    const battle = state.battle;
+
+    // Both pokemon pop out when a battle starts
+    useEffect(() => {
+        if (!battle) return;
+        const { snapshot, you } = battle;
+        const mine = snapshot.sides[you], theirs = snapshot.sides[otherSide(you)];
+        void anim.play([
+            { kind: "switch", side: "opponent", pokemon: toBattler(activeOf(theirs), theirs.active), text: `${theirs.player.name} sent out ${activeOf(theirs)?.label}!` },
+            { kind: "switch", side: "player", pokemon: toBattler(activeOf(mine), mine.active), text: `Go, ${activeOf(mine)?.label}!` },
+        ], {});
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [battle?.battleId]);
+
+    // Each turn plays out beat by beat over the new snapshot
+    useEffect(() => {
+        if (!battle?.lastTurn) return;
+        const { events, before } = battle.lastTurn;
+        const side = (snap: typeof before, id: sideId) => toBattler(activeOf(snap.sides[id]), snap.sides[id].active);
+        void anim.play(onlineTurnSteps(events, before, battle.snapshot, battle.you), {
+            player: side(before, battle.you),
+            opponent: side(before, otherSide(battle.you)),
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [battle?.lastTurn?.seq]);
 
     useEffect(() => {
         if (!playerId) return;
@@ -112,7 +121,12 @@ export default function OnlineBattle() {
         const myTeam = mine.fighters.map(toBattler);
         const need = state.request?.need;
         const canSwitch = mine.fighters.some((f, i) => f.hp > 0 && i !== mine.active);
-        const finished = Boolean(state.result);
+        const finished = Boolean(state.result) && !anim.playing;
+        // While a turn plays out, the field and text box show it beat by beat and nothing can be picked
+        const playing = anim.playing;
+        const shownTheirs = playing ? anim.sides.opponent.pokemon : toBattler(activeOf(theirs), theirs.active);
+        const shownMine = playing ? anim.sides.player.pokemon : toBattler(myActive, mine.active);
+        const shownMessages = playing ? anim.messages : state.messages;
 
         return (
             <Screen>
@@ -121,9 +135,9 @@ export default function OnlineBattle() {
                     back={finished ? { label: "Home", to: home } : { label: "Forfeit", onClick: online.forfeit }}
                     aside={finished ? statusText[state.status] : `Turn ${snapshot.turn} · vs ${theirs.player.name}`}
                 />
-                <Battlefield>
-                    <BattlerSlot pokemon={toBattler(activeOf(theirs), theirs.active)} side="opponent" />
-                    <BattlerSlot pokemon={toBattler(myActive, mine.active)} side="player" />
+                <Battlefield projectile={anim.projectile}>
+                    {shownTheirs && <BattlerSlot pokemon={shownTheirs} side="opponent" view={playing ? anim.sides.opponent : undefined} />}
+                    {shownMine && <BattlerSlot pokemon={shownMine} side="player" view={playing ? anim.sides.player : undefined} />}
                 </Battlefield>
 
                 {!state.opponentConnected && !finished && (
@@ -137,9 +151,9 @@ export default function OnlineBattle() {
 
                 {finished ? (
                     <>
-                        {state.messages.length > 0 && (
+                        {shownMessages.length > 0 && (
                             <section aria-label="Last turn" className="flex flex-wrap gap-4">
-                                <ActionPrompt messages={state.messages} />
+                                <ActionPrompt messages={shownMessages} />
                             </section>
                         )}
                         <OnlineResult state={state} you={you} opponent={theirs.player.name} onLobby={online.dismissResult} home={home} />
@@ -147,9 +161,10 @@ export default function OnlineBattle() {
                 ) : (
                     <section aria-label="Actions" className="flex flex-wrap gap-4">
                         <ActionPrompt
-                            messages={state.messages}
+                            messages={shownMessages}
                             question={
-                                need === "switch" ? `${myActive.label} fainted!`
+                                playing ? undefined
+                                : need === "switch" ? `${myActive.label} fainted!`
                                 : need === "wait" ? `Waiting for ${theirs.player.name}…`
                                 : need === "move" ? `What will ${myActive.label} do?`
                                 : undefined
@@ -157,7 +172,7 @@ export default function OnlineBattle() {
                         />
                         <div className="flex flex-[1_1_420px] flex-col gap-3">
                             {need === "switch" && (
-                                <SwitchPrompt team={myTeam} activeId={mine.active} onSelect={(p) => online.switchTo(p.id)} />
+                                <SwitchPrompt team={myTeam} activeId={mine.active} onSelect={(p) => online.switchTo(p.id)} disabled={playing} />
                             )}
                             {need === "move" && (
                                 <>
@@ -165,7 +180,7 @@ export default function OnlineBattle() {
                                     {tab === "fight" && (
                                         <div className="grid grid-cols-2 gap-3.5">
                                             {(myActive.moves ?? []).map((move, i) => (
-                                                <MoveButton key={move.name} move={{ name: move.name, url: "", type: move.type }} onClick={() => online.chooseMove(i)} />
+                                                <MoveButton key={move.name} move={{ name: move.name, url: "", type: move.type }} onClick={() => online.chooseMove(i)} disabled={playing} />
                                             ))}
                                         </div>
                                     )}
@@ -174,6 +189,7 @@ export default function OnlineBattle() {
                                             team={myTeam}
                                             activeId={mine.active}
                                             onSelect={(p) => online.switchTo(p.id)}
+                                            disabled={playing}
                                             title="Switching uses your turn"
                                         />
                                     )}

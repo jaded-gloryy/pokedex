@@ -14,6 +14,8 @@ import BagPanel, { itemLabel } from "~/components/battle/bagPanel";
 import ActionTabs, { type actionTab } from "~/components/battle/actionTabs";
 import TeamPicker from "~/components/battle/teamPicker";
 import BattleResult from "~/components/battle/battleResult";
+import { useBattleAnimation } from "~/hooks/useBattleAnimation";
+import { computerTurnSteps } from "~/utils/computerTurnSteps";
 
 export function meta() {
     return [{ title: "Battle!" }];
@@ -51,6 +53,7 @@ export default function BattleView() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [tab, setTab] = useState<actionTab>("fight");
+    const anim = useBattleAnimation();
 
     // Runs a request, keeping the controls disabled while it's in flight.
     const run = useCallback(async (work: () => Promise<void>) => {
@@ -99,6 +102,7 @@ export default function BattleView() {
             for (const pokemon of await api.getTeam(player.id)) {
                 created = await api.addToTeam(created.id, player.id, pokemon.id);
             }
+            anim.stop();
             setBattle(created);
             setMessages([]);
             setPokedex(null);
@@ -135,6 +139,7 @@ export default function BattleView() {
 
     const leave = () =>
         run(async () => {
+            anim.stop();
             setBattle(await api.leaveBattle(battle.id, player.id));
         });
 
@@ -151,8 +156,16 @@ export default function BattleView() {
         const start = () =>
             run(async () => {
                 const started = await api.startBattle(battle.id, player.id);
+                const theirs = activePokemon(Object.values(started.players).find((h) => h.playerId !== player.id));
+                const mine = activePokemon(started.players[player.id]);
+                const sentOut = `A computer trainer sent out ${theirs?.name ?? "a Pokémon"}!`;
                 setBattle(started);
-                setMessages([`A computer trainer sent out ${activePokemon(Object.values(started.players).find((h) => h.playerId !== player.id))?.name ?? "a Pokémon"}!`]);
+                setMessages([sentOut]);
+                // Both pokemon pop out onto the field
+                void anim.play([
+                    ...(theirs ? [{ kind: "switch" as const, side: "opponent" as const, pokemon: theirs, text: sentOut }] : []),
+                    ...(mine ? [{ kind: "switch" as const, side: "player" as const, pokemon: mine, text: `Go, ${mine.name}!` }] : []),
+                ], {});
             });
         return (
             <Screen>
@@ -169,17 +182,28 @@ export default function BattleView() {
 
     const playTurn = (request: () => Promise<api.turnResultLike>) =>
         run(async () => {
+            const before = battle;
             const result = await request();
             setTab("fight");
+            const shownBefore = {
+                player: activePokemon(before.players[player.id]),
+                opponent: activePokemon(Object.values(before.players).find((h) => h.playerId !== player.id)),
+            };
             if ("events" in result) {
                 setBattle(result.battle);
-                setMessages(
-                    result.events
-                        .map((e) => describeEvent(e, player.id, result.battle))
-                        .filter((m): m is string => Boolean(m)),
-                );
+                const describe = (e: battleEvent) => describeEvent(e, player.id, result.battle);
+                setMessages(result.events.map(describe).filter((m): m is string => Boolean(m)));
+                // Plays the turn out over the new state, one beat at a time
+                void anim.play(computerTurnSteps(result.events, before, result.battle, player.id, describe), shownBefore);
             } else {
                 setBattle(result.battle);
+                // Replacing a fainted pokemon comes back without events
+                const incoming = activePokemon(result.battle.players[player.id]);
+                if (incoming && incoming.id !== shownBefore.player?.id) {
+                    const text = `Go, ${incoming.name}!`;
+                    setMessages([text]);
+                    void anim.play([{ kind: "switch", side: "player", pokemon: incoming, text }], shownBefore);
+                }
             }
         });
 
@@ -188,25 +212,30 @@ export default function BattleView() {
     const canSwitch = me.team.some((p) => !p.fainted && p.id !== me.activePokemonId);
     const replace = (pokemon: battlePokemon) => playTurn(() => api.switchPokemon(battle.id, player.id, pokemon.id));
 
-    const finished = battle.status === "finished";
+    const finished = battle.status === "finished" && !anim.playing;
+    // While a turn plays out, the field and text box show it beat by beat and nothing can be picked
+    const locked = busy || anim.playing;
+    const shownMine = anim.playing ? anim.sides.player.pokemon : myActive;
+    const shownTheirs = anim.playing ? anim.sides.opponent.pokemon : theirActive;
+    const shownMessages = anim.playing ? anim.messages : messages;
 
     return (
         <Screen>
             <PageHeader
                 title="Battle!"
-                back={finished ? { label: "Home", to: home } : { label: "Run", onClick: leave, disabled: busy }}
+                back={finished ? { label: "Home", to: home } : { label: "Run", onClick: leave, disabled: locked }}
                 aside={`Turn ${battle.turn}`}
             />
-            <Battlefield>
-                {theirActive && <BattlerSlot pokemon={theirActive} side="opponent" />}
-                {myActive && <BattlerSlot pokemon={myActive} side="player" />}
+            <Battlefield projectile={anim.projectile}>
+                {shownTheirs && <BattlerSlot pokemon={shownTheirs} side="opponent" view={anim.playing ? anim.sides.opponent : undefined} />}
+                {shownMine && <BattlerSlot pokemon={shownMine} side="player" view={anim.playing ? anim.sides.player : undefined} />}
             </Battlefield>
 
             {finished ? (
                 <>
-                    {messages.length > 0 && (
+                    {shownMessages.length > 0 && (
                         <section aria-label="Last turn" className="flex flex-wrap gap-4">
-                            <ActionPrompt messages={messages} />
+                            <ActionPrompt messages={shownMessages} />
                         </section>
                     )}
                     <BattleResult battle={battle} playerId={player.id} onPlayAgain={newBattle} homeHref={home} />
@@ -214,30 +243,31 @@ export default function BattleView() {
             ) : (
                 <section aria-label="Actions" className="flex flex-wrap gap-4">
                     <ActionPrompt
-                        messages={messages}
+                        messages={shownMessages}
                         question={
-                            me.mustSwitch
+                            anim.playing ? undefined
+                            : me.mustSwitch
                                 ? `${myActive?.name ?? "Your Pokémon"} fainted!`
                                 : `What will ${myActive?.name ?? "your Pokémon"} do?`
                         }
                     />
                     <div className="flex flex-[1_1_420px] flex-col gap-3">
                         {me.mustSwitch ? (
-                            <SwitchPrompt team={me.team} onSelect={replace} disabled={busy} activeId={me.activePokemonId} />
+                            <SwitchPrompt team={me.team} onSelect={replace} disabled={locked} activeId={me.activePokemonId} />
                         ) : (
                             <>
                                 <ActionTabs active={tab} onChange={setTab} disabledTabs={canSwitch ? [] : ["switch"]} />
                                 {tab === "fight" && myActive && (
-                                    <MoveGrid pokemon={myActive} onSelect={chooseMove} disabled={busy} />
+                                    <MoveGrid pokemon={myActive} onSelect={chooseMove} disabled={locked} />
                                 )}
                                 {tab === "bag" && (
-                                    <BagPanel items={me.items ?? []} target={myActive} onUse={useBagItem} disabled={busy} />
+                                    <BagPanel items={me.items ?? []} target={myActive} onUse={useBagItem} disabled={locked} />
                                 )}
                                 {tab === "switch" && (
                                     <SwitchPrompt
                                         team={me.team}
                                         onSelect={replace}
-                                        disabled={busy}
+                                        disabled={locked}
                                         activeId={me.activePokemonId}
                                         title="Switching uses your turn"
                                     />
