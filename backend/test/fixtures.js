@@ -112,6 +112,7 @@ export const protectApi = moveApi(182, 'protect', 'normal', 1, null, null, { dam
 export const endureApi = moveApi(203, 'endure', 'normal', 1, null, null, { damageClass: 'status', priority: 4 });
 export const willOWispApi = moveApi(261, 'will-o-wisp', 'fire', 10, 85, null, { damageClass: 'status', ailment: 'burn' });
 export const toxicApi = moveApi(92, 'toxic', 'poison', 4, 90, null, { damageClass: 'status', ailment: 'poison' });
+export const struggleApi = moveApi(165, 'struggle', 'normal', 1, null, 50, { drain: -25 });
 export const surfApi = moveApi(57, 'surf', 'water', 11, 100, 90, { damageClass: 'special' });
 
 const typeRef = (name) => ({ name, url: `https://pokeapi.co/api/v2/type/${name}/` });

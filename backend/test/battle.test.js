@@ -18,6 +18,7 @@ import {
     willOWispApi,
     toxicApi,
     surfApi,
+    struggleApi,
     fireTypeApi,
     normalTypeApi,
     grassTypeApi,
@@ -63,7 +64,7 @@ const move = (api) => ({ id: api.id, name: api.name });
 // PokeAPI serves the same move by id or by name
 const moveRoutes = Object.fromEntries(
     [emberApi, fireBlastApi, swiftApi, flamethrowerApi, quickAttackApi, doubleEdgeApi, gigaDrainApi,
-        highJumpKickApi, protectApi, endureApi, willOWispApi, toxicApi, surfApi]
+        highJumpKickApi, protectApi, endureApi, willOWispApi, toxicApi, surfApi, struggleApi]
         .flatMap((api) => [[`/api/v2/move/${api.id}`, api], [`/api/v2/move/${api.name}`, api]]),
 );
 
@@ -574,6 +575,56 @@ describe('/battle routes', () => {
         it('rejects a player who is not in the battle with 403', async () => {
             const battleId = await start([ATTACKER], [GRASS]);
             assert.equal((await attack(battleId, BROCK, EMBER)).status, 403);
+        });
+    });
+
+    describe('PP', () => {
+        // Skips the turns it would take to use a move up
+        const setPp = async (battleId, playerId, id, pp) => {
+            pokemonIn(await getStoredBattle(battleId), playerId, id).pp = pp;
+        };
+
+        it('uses one PP each time a move is tried, hit or miss', async (t) => {
+            miss(t);
+            const battleId = await start([ATTACKER], [FAST]);
+            await attack(battleId, ASH, FIRE_BLAST); // misses
+            const res = await attack(battleId, GARY, SWIFT);
+            assert.deepEqual(pokemonIn(res.body.battle, ASH, ATTACKER).pp, { 'fire-blast': 24 });
+            assert.deepEqual(pokemonIn(res.body.battle, GARY, FAST).pp, { swift: 24 });
+        });
+
+        it('refuses a move with no PP left', async (t) => {
+            hit(t);
+            const battleId = await start([ATTACKER], [FAST]);
+            await setPp(battleId, ASH, ATTACKER, { ember: 0 });
+            const res = await attack(battleId, ASH, EMBER);
+            assert.equal(res.status, 400);
+            assert.match(res.body.error, /no PP left/);
+        });
+
+        it('only allows struggle once every move is out of PP', async (t) => {
+            hit(t);
+            const battleId = await start([ATTACKER], [FAST]);
+            assert.equal((await attack(battleId, ASH, 'struggle')).status, 400);
+
+            await setPp(battleId, ASH, ATTACKER, { ember: 0, 'fire-blast': 0, swift: 0, flamethrower: 0 });
+            assert.equal((await attack(battleId, ASH, 'struggle')).status, 202);
+            const res = await attack(battleId, GARY, SWIFT);
+            const struggle = res.body.events.find((e) => e.playerId === ASH);
+            assert.equal(struggle.details.move.name, 'struggle');
+            assert.ok(struggle.details.recoil > 0);
+        });
+
+        it('makes the computer pick moves with PP left, then struggle', async (t) => {
+            hit(t);
+            const battleId = await create({ playerIds: [ASH], opponent: 'computer' });
+            await fillTeam(battleId, ASH, [ATTACKER]);
+            await act(battleId, 'start', { playerId: ASH });
+            // The computer's bulbasaur only knows swift
+            await setPp(battleId, COMPUTER, GRASS, { swift: 0 });
+            const res = await attack(battleId, ASH, EMBER);
+            assert.equal(res.status, 200);
+            assert.equal(res.body.events.find((e) => e.playerId === COMPUTER).details.move.name, 'struggle');
         });
     });
 
