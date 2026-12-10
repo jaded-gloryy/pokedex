@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { getTeam } from "~/api";
 import ActionPrompt from "~/components/battle/actionPrompt";
@@ -16,6 +16,7 @@ import { otherSide, type publicSide, type sideId } from "~/net/protocol";
 import { toOnlineTeam } from "~/net/team";
 import { toBattler } from "~/net/battler";
 import { useBattleAnimation } from "~/hooks/useBattleAnimation";
+import { useSkipKeys } from "~/hooks/useSkipKeys";
 import { onlineTurnSteps } from "~/utils/onlineTurnSteps";
 import type { pokemon } from "~/types";
 
@@ -51,10 +52,14 @@ export default function OnlineBattle() {
     const [notice, setNotice] = useState<string | null>(null);
     const [tab, setTab] = useState<actionTab>("fight");
     const anim = useBattleAnimation();
+    useSkipKeys(anim.playing, anim.skip);
     const battle = state.battle;
+    // The text box lines once a turn has played; the reducer's lines until then
+    const [playedMessages, setPlayedMessages] = useState<{ seq: number; lines: string[] } | null>(null);
 
-    // Both pokemon pop out when a battle starts
-    useEffect(() => {
+    // Both pokemon pop out when a battle starts. Layout effects start the animation before the
+    // new snapshot is painted, so its final hp never flashes up first.
+    useLayoutEffect(() => {
         if (!battle) return;
         const { snapshot, you } = battle;
         const mine = snapshot.sides[you], theirs = snapshot.sides[otherSide(you)];
@@ -66,14 +71,14 @@ export default function OnlineBattle() {
     }, [battle?.battleId]);
 
     // Each turn plays out beat by beat over the new snapshot
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!battle?.lastTurn) return;
-        const { events, before } = battle.lastTurn;
+        const { events, before, seq } = battle.lastTurn;
         const side = (snap: typeof before, id: sideId) => toBattler(activeOf(snap.sides[id]), snap.sides[id].active);
         void anim.play(onlineTurnSteps(events, before, battle.snapshot, battle.you), {
             player: side(before, battle.you),
             opponent: side(before, otherSide(battle.you)),
-        });
+        }).then((lines) => lines && setPlayedMessages({ seq, lines }));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [battle?.lastTurn?.seq]);
 
@@ -126,7 +131,9 @@ export default function OnlineBattle() {
         const playing = anim.playing;
         const shownTheirs = playing ? anim.sides.opponent.pokemon : toBattler(activeOf(theirs), theirs.active);
         const shownMine = playing ? anim.sides.player.pokemon : toBattler(myActive, mine.active);
-        const shownMessages = playing ? anim.messages : state.messages;
+        const turnLines = playedMessages && playedMessages.seq === state.battle.lastTurn?.seq ? playedMessages.lines : state.messages;
+        // The text box keeps the latest few lines, like the games' one message at a time
+        const shownMessages = (playing ? anim.messages : turnLines).slice(-4);
 
         return (
             <Screen>
@@ -135,7 +142,7 @@ export default function OnlineBattle() {
                     back={finished ? { label: "Home", to: home } : { label: "Forfeit", onClick: online.forfeit }}
                     aside={finished ? statusText[state.status] : `Turn ${snapshot.turn} · vs ${theirs.player.name}`}
                 />
-                <Battlefield projectile={anim.projectile}>
+                <Battlefield effects={anim.effects} shake={anim.shake} onTap={anim.skip}>
                     {shownTheirs && <BattlerSlot pokemon={shownTheirs} side="opponent" view={playing ? anim.sides.opponent : undefined} />}
                     {shownMine && <BattlerSlot pokemon={shownMine} side="player" view={playing ? anim.sides.player : undefined} />}
                 </Battlefield>
@@ -162,6 +169,7 @@ export default function OnlineBattle() {
                     <section aria-label="Actions" className="flex flex-wrap gap-4">
                         <ActionPrompt
                             messages={shownMessages}
+                            onTap={anim.skip}
                             question={
                                 playing ? undefined
                                 : need === "switch" ? `${myActive.label} fainted!`

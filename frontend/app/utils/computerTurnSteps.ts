@@ -1,4 +1,4 @@
-import type { battleSide, battleStep } from "~/hooks/useBattleAnimation";
+import type { attackOutcome, battleSide, battleStep } from "~/hooks/useBattleAnimation";
 import type { battle, battleEvent, battlePokemon, hand } from "~/types";
 
 type summary = { id: number; name: string; currentHp: number; maxHp: number };
@@ -18,9 +18,33 @@ type attackDetails = {
 
 const activeOf = (hand: hand | undefined) => hand?.team.find((p) => p.id === hand.activePokemonId);
 
-// Turns a computer battle's turn events into animation steps. `before` is the battle as it
-// was shown going into the turn and `after` the battle the server sent back. `describe` gives
-// the text box line for events that don't come with one the player should read (switches etc).
+// "pikachu used thunderbolt. A critical hit! It's super effective! eevee took 12 damage."
+// becomes ["A critical hit!", "It's super effective!", "eevee took 12 damage."]: what came after
+// "X used Y", one sentence per beat. ", but it missed." comes through as "But it missed."
+export const afterUsed = (message: string): string[] => {
+    const match = message.match(/^.*? used [^.,!]+[.,!]?\s*(.*)$/);
+    const rest = match ? match[1] : message;
+    return (rest.match(/[^.!?]+[.!?]+/g) ?? (rest ? [rest] : []))
+        // Names stay as the server writes them; only "but it missed." needs a capital
+        .map((sentence) => sentence.trim().replace(/^but /, "But "))
+        .filter(Boolean);
+};
+
+const outcomes: Record<NonNullable<attackDetails["outcome"]>, attackOutcome> = {
+    hit: "hit",
+    status: "status",
+    "no-effect": "immune",
+    protected: "immune",
+    miss: "miss",
+    failed: "failed",
+    protect: "self",
+    endure: "self",
+};
+
+// Turns a computer battle's turn events into animation beats, one pokemon's move at a time:
+// "X used Y!", the move's effect, the impact and hp drain, then each result line on its own.
+// `before` is the battle as it was shown going into the turn and `after` the battle the server
+// sent back. `describe` gives the text box line for switches, items and the like.
 export const computerTurnSteps = (
     events: battleEvent[],
     before: battle,
@@ -35,6 +59,10 @@ export const computerTurnSteps = (
     for (const hand of Object.values(before.players)) shownHp[sideOf(hand.playerId)] = activeOf(hand)?.currentHp;
 
     const steps: battleStep[] = [];
+    const pauseBetween = () => {
+        if (steps.length && steps[steps.length - 1].kind !== "pause") steps.push({ kind: "pause" });
+    };
+
     for (const event of events) {
         const side = sideOf(event.playerId);
         const text = describe(event) ?? undefined;
@@ -51,6 +79,7 @@ export const computerTurnSteps = (
             const pokemon: battlePokemon = { ...incoming, currentHp: earlier?.currentHp ?? incoming.currentHp, fainted: false };
             shownHp[side] = pokemon.currentHp;
             steps.push({ kind: "switch", side, pokemon, text });
+            pauseBetween();
             continue;
         }
 
@@ -58,16 +87,22 @@ export const computerTurnSteps = (
             const d = event.details as attackDetails;
             if (d.skipped || !d.move) {
                 if (text) steps.push({ kind: "say", text });
+                pauseBetween();
                 continue;
             }
             const foe = other(side);
-            const used = `${d.attacker?.name ?? "It"} used ${d.move.name}!`;
-            const lands = d.outcome === "hit" || d.outcome === "status";
-            steps.push(lands
-                ? { kind: "attack", side, moveType: d.move.type, damageClass: d.move.damageClass, text: used }
-                : { kind: "say", text: used });
-
-            if (d.outcome === "hit" && d.defender) {
+            const attacker = d.attacker?.name ?? "It";
+            const defender = d.defender?.name;
+            const outcome = d.outcome ? outcomes[d.outcome] : "hit";
+            steps.push({
+                kind: "attack",
+                side,
+                moveType: d.move.type,
+                damageClass: d.move.damageClass,
+                outcome,
+                text: `${attacker} used ${d.move.name}!`,
+            });
+            if (outcome === "hit" && d.defender) {
                 steps.push({
                     kind: "hit",
                     side: foe,
@@ -75,28 +110,44 @@ export const computerTurnSteps = (
                     hp: d.defender.currentHp,
                     effectiveness: d.typeMultiplier,
                     critical: d.critical,
-                    text,
-                    replace: true,
+                    moveType: d.move.type,
+                    physical: d.move.damageClass === "physical",
                 });
                 shownHp[foe] = d.defender.currentHp;
-            } else if (text) {
-                steps.push({ kind: "say", text, replace: true });
             }
-            // Recoil, drain and crash damage change the attacker's hp too
-            if (d.attacker && d.attacker.currentHp !== shownHp[side]) {
+
+            // The result, a sentence per beat. Faints and recoil play as they're told.
+            let attackerHpShown = false;
+            for (const sentence of afterUsed(d.message ?? "")) {
+                if (/ fainted!$/.test(sentence)) {
+                    const who = defender && sentence.toLowerCase().startsWith(defender.toLowerCase()) ? foe : side;
+                    steps.push({ kind: "faint", side: who, text: sentence });
+                } else if (/recoil|crashed|energy drained/.test(sentence) && d.attacker && d.attacker.currentHp !== shownHp[side]) {
+                    steps.push({ kind: "hp", side, hp: d.attacker.currentHp, text: sentence });
+                    shownHp[side] = d.attacker.currentHp;
+                    attackerHpShown = true;
+                } else {
+                    steps.push({ kind: "say", text: sentence });
+                }
+            }
+            // Any other change to the attacker's hp the message didn't call out
+            if (!attackerHpShown && d.attacker && d.attacker.currentHp !== shownHp[side]) {
                 steps.push({ kind: "hp", side, hp: d.attacker.currentHp });
                 shownHp[side] = d.attacker.currentHp;
             }
-            if (d.defender && d.defender.currentHp === 0) steps.push({ kind: "faint", side: foe });
-            if (d.attacker && d.attacker.currentHp === 0) steps.push({ kind: "faint", side });
+            pauseBetween();
             continue;
         }
 
         if (event.action === "residual") {
             const hp = Number(event.details.currentHp);
-            steps.push({ kind: "hit", side, damage: Number(event.details.damage) || 0, hp, text });
+            const status = String(event.details.status);
+            const message = String(event.details.message ?? "");
+            const [hurt, ...rest] = message.match(/[^.!?]+[.!?]+/g) ?? [message];
+            steps.push({ kind: "hit", side, damage: Number(event.details.damage) || 0, hp, moveType: status === "burn" ? "fire" : "poison", text: hurt?.trim() });
             shownHp[side] = hp;
-            if (event.details.fainted) steps.push({ kind: "faint", side });
+            if (event.details.fainted) steps.push({ kind: "faint", side, text: rest.join(" ").trim() || undefined });
+            pauseBetween();
             continue;
         }
 
@@ -109,10 +160,13 @@ export const computerTurnSteps = (
             } else if (text) {
                 steps.push({ kind: "say", text });
             }
+            pauseBetween();
             continue;
         }
 
         if (text) steps.push({ kind: "say", text });
     }
+    // No pause needed after the last beat
+    if (steps[steps.length - 1]?.kind === "pause") steps.pop();
     return steps;
 };

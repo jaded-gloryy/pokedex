@@ -2,12 +2,15 @@ type actionPromptProps = {
     // What happened last turn, in order. Shown above the question.
     messages: string[];
     question?: string;
+    // Tapping the box skips ahead while a turn plays
+    onTap?: () => void;
 }
 
 // The text box beside the moves: last turn's play-by-play, then "What will X do?".
-const ActionPrompt = ({ messages, question }: actionPromptProps) => (
+const ActionPrompt = ({ messages, question, onTap }: actionPromptProps) => (
     <div
         aria-live="polite"
+        onClick={onTap}
         className="flex flex-[1_1_300px] flex-col justify-center gap-3 rounded-[20px] border border-line bg-bark px-7 py-6 font-pixel text-cream"
     >
         {messages.map((message, i) => (
