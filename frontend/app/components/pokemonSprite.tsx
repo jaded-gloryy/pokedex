@@ -31,10 +31,10 @@ const sizes = {
     lg: { box: 'size-60', platform: 'w-72 h-8 -mt-9' },
 };
 
-// About a quarter of the way across the battlefield
+// A quarter of the way to the foe. The battlefield sets --gap-x/--gap-y from where the sprites are.
 const lunges = {
-    'up-right': { '--lunge-x': '56px', '--lunge-y': '-28px' },
-    'down-left': { '--lunge-x': '-56px', '--lunge-y': '28px' },
+    'up-right': { '--lunge-x': 'calc(var(--gap-x, 224px) * 0.25)', '--lunge-y': 'calc(var(--gap-y, -112px) * 0.25)' },
+    'down-left': { '--lunge-x': 'calc(var(--gap-x, 224px) * -0.25)', '--lunge-y': 'calc(var(--gap-y, -112px) * -0.25)' },
 } as Record<string, CSSProperties>;
 
 const motionClass: Record<spriteAnim, string> = {
@@ -79,7 +79,7 @@ export const PokemonSprite = ({
     return (
         <div className="flex flex-col items-center" data-battle-anim={anim ? '' : undefined}>
             {/* Clipped while fainting, so the sprite sinks behind the platform */}
-            <div className={`${box} relative z-10 ${down ? 'overflow-hidden' : ''}`}>
+            <div data-sprite-box className={`${box} relative z-10 ${down ? 'overflow-hidden' : ''}`}>
                 {anim ? (
                     <div className={`size-full ${floats && !down ? 'animate-idle-float' : ''}`}>
                         <div

@@ -49,7 +49,15 @@
   --animate-blink: blink 100ms step-end 4;
   --animate-faint: faint 900ms ease-in both;
   --animate-enter: enter 500ms ease-out both;
-  --animate-projectile: projectile 520ms ease-in both;
+  --animate-arc-travel: arc-travel 560ms ease-in-out both;
+  --animate-arc-draw: arc-draw 760ms ease-out both;
+  --animate-bolt: bolt 140ms step-end 3;
+  --animate-ring: ring 450ms cubic-bezier(0.215, 0.61, 0.355, 1) both;
+  --animate-particle: particle var(--life, 600ms) cubic-bezier(0.215, 0.61, 0.355, 1) both;
+  --animate-slash: slash 320ms ease-out both;
+  --animate-sparkle: sparkle 700ms ease-in-out both;
+  --animate-field-shake: field-shake 160ms linear both;
+  --animate-field-shake-big: field-shake-big 260ms linear both;
   --animate-float-text: float-text 1200ms ease-out both;
 
   @keyframes idle-hop {
@@ -90,11 +98,53 @@
     60% { scale: 1.06; opacity: 1; filter: brightness(0) invert(1); }
     100% { scale: 1; opacity: 1; filter: none; }
   }
-  @keyframes projectile {
-    0% { translate: 0 0; scale: 0.6; opacity: 0; }
-    10% { opacity: 1; scale: 1; }
-    90% { opacity: 1; scale: 1; }
-    100% { translate: var(--dx, 0) var(--dy, 0); scale: 1.6; opacity: 0; }
+  /* Attack effects. Positions come from the measured sprites, as CSS variables or offset-path. */
+  @keyframes arc-travel {
+    0% { offset-distance: 0%; opacity: 0; }
+    8% { opacity: 1; }
+    100% { offset-distance: 100%; opacity: 1; }
+  }
+  /* The arc line draws itself behind the orb, then fades (pathLength=1) */
+  @keyframes arc-draw {
+    0% { stroke-dashoffset: 1; opacity: 0.8; }
+    70% { stroke-dashoffset: 0; opacity: 0.6; }
+    100% { stroke-dashoffset: 0; opacity: 0; }
+  }
+  @keyframes bolt {
+    0% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+  @keyframes ring {
+    0% { scale: 0.05; opacity: 1; }
+    100% { scale: 1; opacity: 0; }
+  }
+  @keyframes particle {
+    0% { translate: 0 0; opacity: 1; }
+    100% { translate: var(--px, 0) var(--py, 0); opacity: 0; }
+  }
+  @keyframes slash {
+    0% { stroke-dashoffset: 1; opacity: 1; }
+    45% { stroke-dashoffset: 0; opacity: 1; }
+    100% { stroke-dashoffset: 0; opacity: 0; }
+  }
+  @keyframes sparkle {
+    0% { scale: 0; rotate: 0deg; opacity: 0; }
+    40% { scale: 1.2; opacity: 1; }
+    100% { scale: 0; rotate: 90deg; opacity: 0; }
+  }
+  @keyframes field-shake {
+    0%, 100% { translate: 0 0; }
+    25% { translate: -3px 1px; }
+    50% { translate: 3px -1px; }
+    75% { translate: -2px 0; }
+  }
+  @keyframes field-shake-big {
+    0%, 100% { translate: 0 0; }
+    15% { translate: -7px 2px; }
+    30% { translate: 6px -2px; }
+    45% { translate: -5px 1px; }
+    60% { translate: 4px -1px; }
+    80% { translate: -2px 0; }
   }
   @keyframes float-text {
     0% { translate: -50% 8px; scale: 0.5; opacity: 0; }

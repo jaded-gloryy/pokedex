@@ -15,6 +15,7 @@ import ActionTabs, { type actionTab } from "~/components/battle/actionTabs";
 import TeamPicker from "~/components/battle/teamPicker";
 import BattleResult from "~/components/battle/battleResult";
 import { useBattleAnimation } from "~/hooks/useBattleAnimation";
+import { useSkipKeys } from "~/hooks/useSkipKeys";
 import { computerTurnSteps } from "~/utils/computerTurnSteps";
 
 export function meta() {
@@ -54,6 +55,7 @@ export default function BattleView() {
     const [error, setError] = useState<string | null>(null);
     const [tab, setTab] = useState<actionTab>("fight");
     const anim = useBattleAnimation();
+    useSkipKeys(anim.playing, anim.skip);
 
     // Runs a request, keeping the controls disabled while it's in flight.
     const run = useCallback(async (work: () => Promise<void>) => {
@@ -165,7 +167,7 @@ export default function BattleView() {
                 void anim.play([
                     ...(theirs ? [{ kind: "switch" as const, side: "opponent" as const, pokemon: theirs, text: sentOut }] : []),
                     ...(mine ? [{ kind: "switch" as const, side: "player" as const, pokemon: mine, text: `Go, ${mine.name}!` }] : []),
-                ], {});
+                ], {}).then((lines) => lines && setMessages(lines));
             });
         return (
             <Screen>
@@ -193,8 +195,9 @@ export default function BattleView() {
                 setBattle(result.battle);
                 const describe = (e: battleEvent) => describeEvent(e, player.id, result.battle);
                 setMessages(result.events.map(describe).filter((m): m is string => Boolean(m)));
-                // Plays the turn out over the new state, one beat at a time
-                void anim.play(computerTurnSteps(result.events, before, result.battle, player.id, describe), shownBefore);
+                // Plays the turn out over the new state, one beat at a time, then keeps its lines
+                void anim.play(computerTurnSteps(result.events, before, result.battle, player.id, describe), shownBefore)
+                    .then((lines) => lines && setMessages(lines));
             } else {
                 setBattle(result.battle);
                 // Replacing a fainted pokemon comes back without events
@@ -217,7 +220,8 @@ export default function BattleView() {
     const locked = busy || anim.playing;
     const shownMine = anim.playing ? anim.sides.player.pokemon : myActive;
     const shownTheirs = anim.playing ? anim.sides.opponent.pokemon : theirActive;
-    const shownMessages = anim.playing ? anim.messages : messages;
+    // The text box keeps the latest few lines, like the games' one message at a time
+    const shownMessages = (anim.playing ? anim.messages : messages).slice(-4);
 
     return (
         <Screen>
@@ -226,7 +230,7 @@ export default function BattleView() {
                 back={finished ? { label: "Home", to: home } : { label: "Run", onClick: leave, disabled: locked }}
                 aside={`Turn ${battle.turn}`}
             />
-            <Battlefield projectile={anim.projectile}>
+            <Battlefield effects={anim.effects} shake={anim.shake} onTap={anim.skip}>
                 {shownTheirs && <BattlerSlot pokemon={shownTheirs} side="opponent" view={anim.playing ? anim.sides.opponent : undefined} />}
                 {shownMine && <BattlerSlot pokemon={shownMine} side="player" view={anim.playing ? anim.sides.player : undefined} />}
             </Battlefield>
@@ -244,6 +248,7 @@ export default function BattleView() {
                 <section aria-label="Actions" className="flex flex-wrap gap-4">
                     <ActionPrompt
                         messages={shownMessages}
+                        onTap={anim.skip}
                         question={
                             anim.playing ? undefined
                             : me.mustSwitch

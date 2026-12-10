@@ -1,64 +1,75 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { typeColor } from "~/components/typeTag";
-import type { projectile } from "~/hooks/useBattleAnimation";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import BattleEffects, { type spriteCenters } from "~/components/battle/battleEffects";
+import type { battleEffect } from "~/hooks/useBattleAnimation";
 
 type battlefieldProps = {
     children: ReactNode;
-    // A special move flying from one sprite to the other
-    projectile?: projectile | null;
+    // Attack effects drawn between and on the sprites
+    effects?: battleEffect[];
+    // Shakes the field on a hit; a new id shakes it again
+    shake?: { id: number; big: boolean } | null;
+    // Tapping the field skips ahead while a turn plays
+    onTap?: () => void;
 }
 
-type flight = { id: number; x: number; y: number; dx: number; dy: number; color: string };
-
 // The framed arena. Children are the rows: opponent on top, the player below.
-const Battlefield = ({ children, projectile }: battlefieldProps) => {
+const Battlefield = ({ children, effects = [], shake, onTap }: battlefieldProps) => {
     const ref = useRef<HTMLElement>(null);
-    const [flight, setFlight] = useState<flight | null>(null);
+    const [centers, setCenters] = useState<spriteCenters | null>(null);
 
-    // Measures where the two sprites are, since the rows wrap on narrow screens
-    useLayoutEffect(() => {
+    // Where each sprite's middle is, inside the frame, since the rows wrap on narrow screens.
+    // Also sets --gap-x/--gap-y (player to opponent) so lunges cover a quarter of the real distance.
+    const measure = useCallback(() => {
         const field = ref.current;
-        if (!projectile || !field) {
-            setFlight(null);
-            return;
-        }
+        if (!field) return;
+        const origin = field.getBoundingClientRect();
         const center = (side: string) => {
-            const el = field.querySelector(`[data-battler-sprite="${side}"]`);
-            if (!el) return null;
-            const box = el.getBoundingClientRect();
-            const origin = field.getBoundingClientRect();
-            return { x: box.left - origin.left + box.width / 2, y: box.top - origin.top + box.height * 0.45 };
+            const sprite = field.querySelector(`[data-battler-sprite="${side}"] [data-sprite-box]`);
+            if (!sprite) return null;
+            const box = sprite.getBoundingClientRect();
+            return {
+                x: box.left - origin.left - field.clientLeft + box.width / 2,
+                y: box.top - origin.top - field.clientTop + box.height * 0.55,
+            };
         };
-        const from = center(projectile.from);
-        const to = center(projectile.from === "player" ? "opponent" : "player");
-        if (!from || !to) return;
-        setFlight({ id: projectile.id, x: from.x, y: from.y, dx: to.x - from.x, dy: to.y - from.y, color: typeColor(projectile.moveType) });
-    }, [projectile]);
+        const player = center("player"), opponent = center("opponent");
+        if (!player || !opponent) return;
+        field.style.setProperty("--gap-x", `${opponent.x - player.x}px`);
+        field.style.setProperty("--gap-y", `${opponent.y - player.y}px`);
+        setCenters((current) =>
+            current && current.player.x === player.x && current.player.y === player.y
+                && current.opponent.x === opponent.x && current.opponent.y === opponent.y
+                ? current : { player, opponent });
+    }, []);
+
+    useLayoutEffect(measure, [measure, effects]);
+    useEffect(() => {
+        const field = ref.current;
+        if (!field || typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(field);
+        return () => observer.disconnect();
+    }, [measure]);
+
+    // Restarts the shake animation without remounting the field
+    useEffect(() => {
+        const field = ref.current;
+        if (!field || !shake) return;
+        field.classList.remove("animate-field-shake", "animate-field-shake-big");
+        void field.offsetWidth;
+        field.classList.add(shake.big ? "animate-field-shake-big" : "animate-field-shake");
+    }, [shake]);
 
     return (
         <section
             ref={ref}
             aria-label="Battlefield"
+            data-battle-anim
+            onClick={onTap}
             className="relative flex flex-col gap-4 rounded-md border-8 border-brick bg-sand p-6 shadow-[inset_0_0_0_4px_var(--color-sand),inset_0_0_0_6px_var(--color-umber)] sm:p-8"
         >
             {children}
-            {flight && (
-                <span
-                    key={flight.id}
-                    aria-hidden="true"
-                    data-battle-anim
-                    className="pointer-events-none absolute z-30 size-3 animate-projectile"
-                    style={{
-                        left: flight.x - 6,
-                        top: flight.y - 6,
-                        background: flight.color,
-                        // A pixel trail behind the shot, pointing back where it came from
-                        boxShadow: `${Math.sign(-flight.dx) * 10}px ${Math.sign(-flight.dy) * 5}px 0 -2px ${flight.color}, ${Math.sign(-flight.dx) * 20}px ${Math.sign(-flight.dy) * 10}px 0 -4px ${flight.color}, 0 0 0 2px var(--color-ink)`,
-                        ["--dx" as string]: `${flight.dx}px`,
-                        ["--dy" as string]: `${flight.dy}px`,
-                    }}
-                />
-            )}
+            <BattleEffects effects={effects} centers={centers} />
         </section>
     );
 };
